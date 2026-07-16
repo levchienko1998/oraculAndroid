@@ -1,0 +1,4246 @@
+package com.fiscaloracle.app;
+
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.DashPathEffect;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.RoundedCorner;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+
+public class MainActivity extends Activity {
+    private static final String PREFS_NAME = "fiscal_oracle";
+    private static final String KEY_LAST_DAY = "last_day";
+    private static final String KEY_LAST_RECEIPT = "last_receipt";
+    private static final String KEY_HISTORY = "history";
+    private static final String KEY_RECENT_ITEMS = "recent_items";
+    private static final String KEY_RETURNED_ITEMS = "returned_items";
+    private static final String KEY_LIKED_ITEMS = "liked_items";
+    private static final String KEY_RECENT_THEMES = "recent_themes";
+    private static final String KEY_RECENT_PREDICTIONS = "recent_predictions";
+    private static final String KEY_RECENT_RARE_TYPES = "recent_rare_types";
+    private static final String KEY_RECENT_RARE_PREDICTIONS_PREFIX = "recent_rare_predictions_";
+    private static final String KEY_DAILY_RECEIPT_COUNT = "daily_receipt_count";
+    private static final String KEY_EXTRA_RECEIPT_COUNT = "extra_receipt_count";
+    private static final String KEY_RARE_RECEIPT_COUNT = "rare_receipt_count";
+    private static final String KEY_SHARE_COUNT = "share_count";
+    private static final String KEY_RARE_SHARE_COUNT = "rare_share_count";
+    private static final String KEY_GENERATED_TONE_PREFIX = "generated_tone_";
+    private static final String KEY_SHARED_TONE_PREFIX = "shared_tone_";
+    private static final String KEY_THEME_SCORE_PREFIX = "theme_score_";
+    private static final String KEY_ANOMALY_COUNT_PREFIX = "anomaly_count_";
+    private static final String KEY_ANOMALY_LAST_DATE_PREFIX = "anomaly_last_date_";
+    private static final String KEY_ANOMALY_COLLECTION_MIGRATED = "anomaly_collection_migrated";
+    private static final String KEY_VIBRATION_ENABLED = "vibration_enabled";
+    private static final String KEY_PRINT_SPEED = "print_speed";
+    private static final String KEY_SHOW_OFFERS = "show_offers";
+    private static final String KEY_REDUCE_MOTION = "reduce_motion";
+    private static final String PRINT_SPEED_SLOW = "slow";
+    private static final String PRINT_SPEED_NORMAL = "normal";
+    private static final String PRINT_SPEED_INSTANT = "instant";
+    private static final int RECENT_PREDICTION_LIMIT = 30;
+    private static final int RECENT_RARE_PREDICTION_LIMIT = 10;
+    private static final int RECENT_RARE_TYPE_LIMIT = 2;
+    private static final int RECENT_ITEM_LIMIT = 45;
+    private static final int RETURNED_ITEM_LIMIT = 30;
+    private static final int LIKED_ITEM_LIMIT = 30;
+    private static final int RECENT_THEME_LIMIT = 2;
+    private static final int GENERAL_RECEIPT_WEIGHT = 125;
+    private static final int BASE_THEME_WEIGHT = 10;
+    private static final int THEME_SCORE_STEP_WEIGHT = 3;
+    private static final int DISCOUNT_PROBE_CHANCE_PERCENT = 45;
+    private static final int THEME_SCORE_MIN = -4;
+    private static final int THEME_SCORE_MAX = 8;
+
+    private static final int COLOR_BG = Color.rgb(22, 22, 21);
+    private static final int COLOR_PANEL = Color.rgb(42, 41, 38);
+    private static final int COLOR_PAPER = Color.rgb(255, 248, 232);
+    private static final int COLOR_INK = Color.rgb(28, 26, 22);
+    private static final int COLOR_MUTED = Color.rgb(196, 190, 178);
+    private static final int COLOR_RED = Color.rgb(233, 79, 55);
+    private static final int COLOR_TEAL = Color.rgb(46, 196, 182);
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Random random = new Random();
+
+    private SharedPreferences prefs;
+    private ReceiptContent content;
+    private ReceiptCanvasView receiptView;
+    private TextView statusText;
+    private ScrollView receiptScroll;
+    private Button dailyButton;
+    private ImageButton extraButton;
+    private ImageButton shareButton;
+    private ImageButton cancelButton;
+    private ImageButton historyButton;
+    private ImageButton settingsButton;
+    private LinearLayout receiptActions;
+
+    private String currentReceipt = "";
+    private final StringBuilder displayedReceiptBuilder = new StringBuilder();
+    private boolean isPrinting = false;
+
+    private enum RareReceiptType {
+        PAYMENT_DECLINED,
+        FATE_REFUND,
+        FUTURE_RECEIPT,
+        SERVICE_DOCUMENT,
+        NOT_FOR_YOU
+    }
+
+    private enum ReceiptVisualStyle {
+        REGULAR(
+                COLOR_PAPER,
+                COLOR_INK,
+                COLOR_RED,
+                Color.rgb(95, 88, 75),
+                Color.rgb(89, 82, 70),
+                Color.rgb(150, 139, 119),
+                ""
+        ),
+        DECLINED(
+                Color.rgb(255, 241, 236),
+                Color.rgb(48, 28, 25),
+                Color.rgb(198, 44, 44),
+                Color.rgb(112, 77, 70),
+                Color.rgb(154, 82, 72),
+                Color.rgb(198, 44, 44),
+                "ОТКАЗ"
+        ),
+        REFUND(
+                Color.rgb(239, 250, 241),
+                Color.rgb(25, 52, 42),
+                Color.rgb(30, 125, 87),
+                Color.rgb(76, 104, 91),
+                Color.rgb(107, 146, 126),
+                Color.rgb(30, 125, 87),
+                "ВОЗВРАТ"
+        ),
+        FUTURE(
+                Color.rgb(238, 247, 252),
+                Color.rgb(23, 45, 61),
+                Color.rgb(32, 111, 157),
+                Color.rgb(76, 104, 122),
+                Color.rgb(104, 145, 168),
+                Color.rgb(32, 111, 157),
+                "ИЗ БУДУЩЕГО"
+        ),
+        SERVICE(
+                Color.rgb(246, 245, 240),
+                Color.rgb(37, 38, 39),
+                Color.rgb(82, 84, 86),
+                Color.rgb(102, 104, 105),
+                Color.rgb(144, 145, 142),
+                Color.rgb(82, 84, 86),
+                "СЛУЖЕБНО"
+        ),
+        CLASSIFIED(
+                Color.rgb(242, 239, 230),
+                Color.rgb(20, 20, 18),
+                Color.rgb(196, 48, 41),
+                Color.rgb(74, 72, 66),
+                Color.rgb(37, 37, 34),
+                Color.rgb(20, 20, 18),
+                "СЕКРЕТНО"
+        );
+
+        final int paperColor;
+        final int inkColor;
+        final int accentColor;
+        final int mutedColor;
+        final int separatorColor;
+        final int borderColor;
+        final String stampText;
+
+        ReceiptVisualStyle(int paperColor, int inkColor, int accentColor, int mutedColor,
+                           int separatorColor, int borderColor, String stampText) {
+            this.paperColor = paperColor;
+            this.inkColor = inkColor;
+            this.accentColor = accentColor;
+            this.mutedColor = mutedColor;
+            this.separatorColor = separatorColor;
+            this.borderColor = borderColor;
+            this.stampText = stampText;
+        }
+    }
+
+    private enum Tone {
+        POSITIVE("positive"),
+        NEUTRAL("neutral"),
+        NEGATIVE("negative");
+
+        final String key;
+
+        Tone(String key) {
+            this.key = key;
+        }
+    }
+
+    private static final RareReceiptType[] RARE_RECEIPT_TYPES = RareReceiptType.values();
+    private static final ToneWeights ITEM_TONE_WEIGHTS = new ToneWeights(25, 55, 20);
+    private static final ToneWeights PREDICTION_TONE_WEIGHTS = new ToneWeights(35, 50, 15);
+
+    private static final String[] DECLINE_REASONS = {
+            "диван уже авторизован",
+            "внутренний лимит драматизма исчерпан",
+            "операция требует меньше героизма",
+            "баланс тревоги временно отрицательный",
+            "система не нашла подтверждения панике",
+            "пользователь слишком давно не ел",
+            "срок действия сомнений истек",
+            "операция выглядит важнее, чем является"
+    };
+
+    private static final String[] FUTURE_WARNINGS = {
+            "Завтрашняя версия тебя просит не спорить с очевидным.",
+            "Через несколько дней эта проблема станет короче на один глубокий вдох.",
+            "Будущее сообщает: часть тревоги была куплена без необходимости.",
+            "Один случайный поворот окажется не ошибкой, а короткой дорогой.",
+            "Позднее ты поймешь, что сегодня сделал больше, чем заметил.",
+            "Будущее просит сохранить чек и не делать выводы на пустой батарее.",
+            "Один ответ придет позже, но зато без лишнего шума.",
+            "Скоро выяснится, что план Б был не запасным, а нормальным."
+    };
+
+    private static final String[] SERVICE_ACTS = {
+            "зафиксирован факт движения вперед",
+            "пользователь продолжает функционировать",
+            "самокритика превышала рекомендованную дозировку",
+            "день признан странным, но пригодным",
+            "внутренняя комиссия разрешила паузу",
+            "прогресс обнаружен в малой упаковке",
+            "план принят с пометкой 'как получится'",
+            "тревога отправлена на дополнительную проверку"
+    };
+
+    private static final String[] CLASSIFIED_LINES = {
+            "[ЗАСЕКРЕЧЕНО]",
+            "[СКРЫТО ДО ВЕЧЕРА]",
+            "[НЕДОСТАТОЧНО ДОСТУПА]",
+            "[РАЗДЕЛ ЗАМЯТ]",
+            "[ЧЕК ЧАСТИЧНО ПОВРЕЖДЕН]",
+            "[ДАННЫЕ УШЛИ НА ОБЕД]",
+            "[СТРОКА ПЕРЕЖИВАЕТ]",
+            "[ИНФОРМАЦИЯ НЕ ГОТОВА]"
+    };
+
+    private static final String[] CLASSIFIED_PREDICTIONS = {
+            "Не вся информация тебе нужна. Часть дня справится без отчета.",
+            "Главное скрыто не потому, что опасно, а потому что еще не созрело.",
+            "Если знак закрыт черной полосой, возможно, он просто отдыхает.",
+            "Сегодня достаточно знать следующий шаг. Остальное пусть нервничает без тебя.",
+            "Часть правды будет выдана позже, когда перестанет выглядеть драматично.",
+            "Не расшифровывай всё подряд. Некоторые странности работают лучше молча."
+    };
+
+    private static final String[] DEFAULT_PAYMENT_DECLINED_PREDICTIONS = {
+            "Операция отклонена, потому что лишняя тревога не прошла проверку.",
+            "Касса отказалась списывать с тебя еще один повод переживать.",
+            "Сегодня можно не оплачивать чужую срочность."
+    };
+
+    private static final String[] DEFAULT_FATE_REFUND_PREDICTIONS = {
+            "Сегодня можно вернуть одну лишнюю претензию к себе. Упаковка не требуется.",
+            "Тревога возвращена поставщику, потому что не подошла по размеру.",
+            "Старый страх принят обратно без объяснительной."
+    };
+
+    private static final String[] DEFAULT_SERVICE_DOCUMENT_PREDICTIONS = {
+            "Не всё важное выглядит как событие. Некоторые победы проходят по внутренним документам.",
+            "Комиссия признала день странным, но пригодным для дальнейшего использования.",
+            "Внутренний отдел качества одобрил маленький прогресс."
+    };
+
+    private static final String[] DEFAULT_SHOPS = {
+            "Аптека тревожных мыслей",
+            "Ларек надежды",
+            "Супермаркет странных решений",
+            "АЗС жизненной энергии",
+            "Кофейня прокрастинации",
+            "Строймаркет самооценки",
+            "Ночной киоск случайностей",
+            "Канцелярия неизбежного",
+            "Отдел мелких побед",
+            "Буфет почти нормального дня"
+    };
+
+    private static final String[] DEFAULT_CASHIERS = {
+            "Вселенная",
+            "Смена N 404",
+            "Случайный отдел",
+            "Терминал B",
+            "Оператор настроения",
+            "Дежурная вероятность"
+    };
+
+    private static final String[] DEFAULT_ITEMS = {
+            "Неловкий разговор",
+            "Маленькая победа",
+            "Сомнительное решение",
+            "Кофе как жизненная опора",
+            "Пять минут уверенности",
+            "Пакет для планов",
+            "Тревога без сахара",
+            "Скидка на драму",
+            "Запасной аргумент",
+            "Невидимый дедлайн",
+            "Случайная удача",
+            "Пауза между мыслями",
+            "Бонус за терпение",
+            "Недосказанность",
+            "Шанс все переиграть",
+            "Возврат к себе",
+            "Лишняя вкладка в голове",
+            "Мотивация, 1 шт",
+            "Теплый знак",
+            "Почти план"
+    };
+
+    private static final String[] DEFAULT_MOODS = {
+            "терпимо",
+            "сомнительно",
+            "почти нормально",
+            "можно жить",
+            "без сдачи",
+            "на удивление ровно",
+            "чуть лучше, чем казалось",
+            "требует кофе"
+    };
+
+    private static final String[] DEFAULT_PREDICTIONS = {
+            "Сегодня не спорь с техникой. Она в настроении.",
+            "Если день начался странно, возможно, он просто прогревается.",
+            "Не принимай важные решения на голодный процессор.",
+            "Сдача будет выдана вниманием. Мелкими.",
+            "Вероятность маленькой победы повышена после второго кофе.",
+            "Один человек сегодня скажет глупость. Это может быть кто угодно. Даже не ты.",
+            "Не ищи знак. Ты уже держишь чек.",
+            "Удача рядом, но она пока выбирает пакет.",
+            "Сегодня можно отложить тревогу. Гарантия действует до вечера.",
+            "Ваше будущее оплачено бонусами. Частично.",
+            "Если план развалится, назови это тестовой версией.",
+            "Важная мысль придет не вовремя, но зато эффектно.",
+            "Сегодня лучше не доверять вещам, которые сами открываются в браузере.",
+            "Твоя продуктивность ушла на обед. Она обещала вернуться.",
+            "Кто-то оценит твою выдержку. Возможно, это будешь ты.",
+            "Не торопи события. Они и так без расписания.",
+            "Один маленький шаг сегодня будет выглядеть подозрительно взрослым.",
+            "Все будет не идеально, зато с характером.",
+            "День выдаст сдачу странным способом.",
+            "Не выбрасывай случайную идею. Она еще может притвориться планом.",
+            "Сегодня тебе положена скидка на самокритику.",
+            "Если что-то не получается, сделай вид, что это интерактив.",
+            "Хорошая новость придет в обычной упаковке.",
+            "Сегодня можно быть человеком, а не проектом.",
+            "Твое терпение почти накопило кэшбэк."
+    };
+
+    private static final String[] DEFAULT_RARE_NOTES = {
+            "РЕДКИЙ ЧЕК: касса моргнула первой.",
+            "Дубликат тревоги аннулирован вручную.",
+            "Возврат судьбы одобрен без очереди.",
+            "Этот чек не должен был напечататься, но ему стало интересно.",
+            "Предчек из будущего просит не паниковать заранее."
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        content = ReceiptContent.load(this);
+        migrateAnomalyCollection();
+        buildUi();
+        enterImmersiveMode();
+        restoreTodayReceipt();
+        updateButtons();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        enterImmersiveMode();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            enterImmersiveMode();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void enterImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            attributes.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(attributes);
+        }
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        );
+    }
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(10), dp(4), dp(10), dp(10));
+        root.setBackgroundColor(COLOR_BG);
+
+        FrameLayout topControls = new FrameLayout(this);
+        LinearLayout.LayoutParams topControlsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+        );
+        root.addView(topControls, topControlsParams);
+
+        historyButton = makeIconButton(
+                android.R.drawable.ic_menu_recent_history,
+                "Архив чеков",
+                Color.rgb(49, 48, 44),
+                Color.rgb(242, 199, 66)
+        );
+        historyButton.setBackground(terminalKey(
+                Color.rgb(49, 48, 44),
+                Color.rgb(31, 30, 28),
+                Color.rgb(124, 117, 103)
+        ));
+        historyButton.setPadding(dp(11), dp(11), dp(11), dp(11));
+        FrameLayout.LayoutParams historyParams = new FrameLayout.LayoutParams(
+                dp(42),
+                dp(42),
+                Gravity.START | Gravity.CENTER_VERTICAL
+        );
+        topControls.addView(historyButton, historyParams);
+
+        settingsButton = makeIconButton(
+                android.R.drawable.ic_menu_preferences,
+                "Настройки",
+                Color.rgb(49, 48, 44),
+                Color.rgb(231, 228, 218)
+        );
+        settingsButton.setBackground(terminalKey(
+                Color.rgb(49, 48, 44),
+                Color.rgb(31, 30, 28),
+                Color.rgb(124, 117, 103)
+        ));
+        settingsButton.setPadding(dp(11), dp(11), dp(11), dp(11));
+        FrameLayout.LayoutParams settingsParams = new FrameLayout.LayoutParams(
+                dp(42),
+                dp(42),
+                Gravity.END | Gravity.CENTER_VERTICAL
+        );
+        topControls.addView(settingsButton, settingsParams);
+
+        TextView title = new TextView(this);
+        title.setText("ФИСКАЛЬНЫЙ ОРАКУЛ");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(21);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(34)
+        );
+        titleParams.setMargins(0, 0, 0, dp(8));
+        root.addView(title, titleParams);
+
+        statusText = new TextView(this);
+        statusText.setTextColor(COLOR_MUTED);
+        statusText.setTextSize(12);
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams statusParams = matchWrap();
+        statusParams.setMargins(0, 0, 0, dp(8));
+        root.addView(statusText, statusParams);
+
+        FrameLayout printer = new FrameLayout(this);
+        printer.setBackground(rounded(COLOR_PANEL, 8, Color.rgb(64, 58, 52), 1));
+        LinearLayout.LayoutParams printerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(50)
+        );
+        printerParams.setMargins(0, 0, 0, dp(10));
+        root.addView(printer, printerParams);
+
+        TextView printerLabel = new TextView(this);
+        printerLabel.setText("ТЕРМИНАЛ ПРЕДСКАЗАНИЙ");
+        printerLabel.setTextColor(Color.WHITE);
+        printerLabel.setGravity(Gravity.CENTER);
+        printerLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        printerLabel.setTextSize(12);
+        printer.addView(printerLabel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        View printerSlot = new View(this);
+        printerSlot.setBackground(rounded(Color.rgb(9, 9, 8), 3));
+        FrameLayout.LayoutParams slotParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(6),
+                Gravity.BOTTOM
+        );
+        slotParams.setMargins(dp(20), 0, dp(20), dp(7));
+        printer.addView(printerSlot, slotParams);
+
+        receiptScroll = new ScrollView(this);
+        receiptScroll.setFillViewport(true);
+        receiptScroll.setClipToOutline(false);
+        receiptScroll.setClipToPadding(false);
+        receiptScroll.setBackground(rounded(COLOR_BG, 6, Color.rgb(64, 58, 52), 1));
+        LinearLayout.LayoutParams receiptParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+        );
+        receiptParams.setMargins(0, 0, 0, dp(12));
+        root.addView(receiptScroll, receiptParams);
+
+        receiptView = new ReceiptCanvasView();
+        receiptScroll.addView(receiptView, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        dailyButton = makeButton("Пробить чек дня", COLOR_RED, Color.WHITE);
+        root.addView(dailyButton, fullButtonParams());
+
+        receiptActions = new LinearLayout(this);
+        receiptActions.setOrientation(LinearLayout.HORIZONTAL);
+        receiptActions.setGravity(Gravity.CENTER_VERTICAL);
+        receiptActions.setPadding(dp(4), dp(4), dp(4), dp(4));
+        receiptActions.setBackground(rounded(
+                Color.rgb(30, 29, 27),
+                8,
+                Color.rgb(83, 79, 71),
+                1
+        ));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(60)
+        );
+        root.addView(receiptActions, rowParams);
+
+        cancelButton = makeIconButton(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "ОХРАНА, ОТМЕНА!",
+                Color.rgb(199, 61, 50),
+                Color.WHITE
+        );
+        cancelButton.setBackground(terminalKey(
+                Color.rgb(199, 61, 50),
+                Color.rgb(151, 42, 36),
+                Color.rgb(238, 104, 91)
+        ));
+        cancelButton.setPadding(dp(14), dp(14), dp(14), dp(14));
+        receiptActions.addView(cancelButton, terminalButtonParams(0, dp(3)));
+
+        shareButton = makeIconButton(
+                android.R.drawable.ic_menu_share,
+                "Поделиться чеком",
+                Color.rgb(235, 194, 54),
+                COLOR_INK
+        );
+        shareButton.setBackground(terminalKey(
+                Color.rgb(235, 194, 54),
+                Color.rgb(186, 145, 34),
+                Color.rgb(255, 220, 92)
+        ));
+        shareButton.setPadding(dp(14), dp(14), dp(14), dp(14));
+        receiptActions.addView(shareButton, terminalButtonParams(dp(3), dp(3)));
+
+        extraButton = makeIconButton(
+                android.R.drawable.ic_menu_add,
+                "Пробить еще чек",
+                Color.rgb(62, 159, 87),
+                Color.WHITE
+        );
+        extraButton.setBackground(terminalKey(
+                Color.rgb(62, 159, 87),
+                Color.rgb(43, 121, 65),
+                Color.rgb(106, 196, 128)
+        ));
+        extraButton.setPadding(dp(14), dp(14), dp(14), dp(14));
+        receiptActions.addView(extraButton, terminalButtonParams(dp(3), 0));
+
+        dailyButton.setOnClickListener(view -> printDailyReceipt());
+        extraButton.setOnClickListener(view -> printExtraReceipt());
+        shareButton.setOnClickListener(view -> shareReceipt());
+        cancelButton.setOnClickListener(view -> showCancelDialog());
+        historyButton.setOnClickListener(view -> showHistory());
+        settingsButton.setOnClickListener(view -> showSettingsDialog());
+
+        setContentView(root);
+        applyAdaptiveTopInsets(root, topControls);
+        root.post(root::requestApplyInsets);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyAdaptiveTopInsets(LinearLayout root, FrameLayout topControls) {
+        root.setOnApplyWindowInsetsListener((target, insets) -> {
+            int baseHorizontal = dp(10);
+            int baseTop = dp(4);
+            int baseBottom = dp(10);
+            int buttonSize = dp(42);
+            int bandHeight = dp(44);
+            int cutoutBottom = 0;
+            int leftInset = 0;
+            int rightInset = 0;
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    && insets.getDisplayCutout() != null) {
+                android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                cutoutBottom = cutout.getSafeInsetTop();
+                leftInset = cutout.getSafeInsetLeft();
+                rightInset = cutout.getSafeInsetRight();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    leftInset = Math.max(leftInset, cutout.getWaterfallInsets().left);
+                    rightInset = Math.max(rightInset, cutout.getWaterfallInsets().right);
+                }
+            }
+
+            int leftControlPadding = Math.max(0, leftInset - baseHorizontal);
+            int rightControlPadding = Math.max(0, rightInset - baseHorizontal);
+            int topPadding = baseTop;
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                int screenWidth = getResources().getDisplayMetrics().widthPixels;
+                RoundedCorner topLeft = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT);
+                RoundedCorner topRight = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT);
+                int leftButtonEdge = baseHorizontal + leftControlPadding;
+                int rightButtonEdge = screenWidth - baseHorizontal - rightControlPadding;
+                int cornerBoundary = Math.max(
+                        roundedCornerTopBoundary(topLeft, leftButtonEdge),
+                        roundedCornerTopBoundary(topRight, rightButtonEdge)
+                );
+                int buttonOffsetInBand = Math.max(0, (bandHeight - buttonSize) / 2);
+                topPadding = Math.max(baseTop,
+                        cornerBoundary + dp(2) - buttonOffsetInBand);
+            } else if (cutoutBottom > 0) {
+                topPadding = Math.max(baseTop, dp(8));
+            }
+
+            bandHeight = Math.max(bandHeight, cutoutBottom + dp(6) - topPadding);
+            root.setPadding(baseHorizontal, topPadding, baseHorizontal, baseBottom);
+            topControls.setPadding(leftControlPadding, 0, rightControlPadding, 0);
+
+            ViewGroup.LayoutParams params = topControls.getLayoutParams();
+            if (params.height != bandHeight) {
+                params.height = bandHeight;
+                topControls.setLayoutParams(params);
+            }
+            return insets;
+        });
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.S)
+    private int roundedCornerTopBoundary(RoundedCorner corner, int horizontalEdge) {
+        if (corner == null || corner.getRadius() <= 0) {
+            return 0;
+        }
+        float deltaX = horizontalEdge - corner.getCenter().x;
+        float radius = corner.getRadius();
+        if (Math.abs(deltaX) >= radius) {
+            return 0;
+        }
+        return Math.max(0, Math.round(
+                corner.getCenter().y - (float) Math.sqrt(radius * radius - deltaX * deltaX)
+        ));
+    }
+
+    private void restoreTodayReceipt() {
+        String today = todayKey();
+        String savedDay = prefs.getString(KEY_LAST_DAY, "");
+        String savedReceipt = prefs.getString(KEY_LAST_RECEIPT, "");
+
+        if (today.equals(savedDay) && !savedReceipt.isEmpty()) {
+            currentReceipt = savedReceipt;
+            receiptView.setReceipt(savedReceipt);
+        } else {
+            currentReceipt = "";
+            receiptView.setReceipt(blankReceipt());
+        }
+        statusText.setVisibility(View.GONE);
+        refreshReceiptExtras(false);
+    }
+
+    private void printDailyReceipt() {
+        if (isPrinting) {
+            return;
+        }
+
+        String today = todayKey();
+        if (today.equals(prefs.getString(KEY_LAST_DAY, ""))) {
+            Toast.makeText(this, "Чек дня уже пробит", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String receipt = generateReceipt(true);
+        prefs.edit()
+                .putString(KEY_LAST_DAY, today)
+                .putString(KEY_LAST_RECEIPT, receipt)
+                .apply();
+        addToHistory(receipt);
+        printReceipt(receipt, "печатаю чек дня");
+    }
+
+    private void printExtraReceipt() {
+        if (isPrinting) {
+            return;
+        }
+
+        String receipt = generateReceipt(false);
+        addToHistory(receipt);
+        printReceipt(receipt, "касса выдала еще один чек");
+    }
+
+    private void printReceipt(String receipt, String status) {
+        currentReceipt = receipt;
+        isPrinting = true;
+        statusText.setText(status);
+        statusText.setVisibility(View.VISIBLE);
+        updateButtons();
+        performTerminalHaptic(receiptScroll);
+        displayedReceiptBuilder.setLength(0);
+        receiptView.resetReceiptInteractions();
+        receiptView.setReceipt("");
+        receiptScroll.scrollTo(0, 0);
+
+        boolean reduceMotion = prefs.getBoolean(KEY_REDUCE_MOTION, false);
+        if (reduceMotion) {
+            receiptScroll.setAlpha(1f);
+            receiptScroll.setTranslationY(0f);
+        } else {
+            receiptScroll.setAlpha(0f);
+            receiptScroll.setTranslationY(-dp(18));
+            AnimatorSet intro = new AnimatorSet();
+            intro.playTogether(
+                    ObjectAnimator.ofFloat(receiptScroll, View.ALPHA, 0f, 1f),
+                    ObjectAnimator.ofFloat(receiptScroll, View.TRANSLATION_Y, -dp(18), 0f)
+            );
+            intro.setDuration(180);
+            intro.setInterpolator(new DecelerateInterpolator());
+            intro.start();
+        }
+
+        if (PRINT_SPEED_INSTANT.equals(prefs.getString(KEY_PRINT_SPEED, PRINT_SPEED_NORMAL))) {
+            displayedReceiptBuilder.append(receipt);
+            receiptView.setReceipt(receipt);
+            receiptScroll.post(() -> receiptScroll.fullScroll(View.FOCUS_DOWN));
+            if (reduceMotion) {
+                finishReceiptPrint();
+            } else {
+                handler.postDelayed(this::finishReceiptPrint, 180L);
+            }
+            return;
+        }
+
+        String[] lines = receipt.split("\n", -1);
+        appendLine(lines, 0);
+    }
+
+    private void appendLine(String[] lines, int index) {
+        if (index >= lines.length) {
+            finishReceiptPrint();
+            return;
+        }
+
+        if (index > 0) {
+            displayedReceiptBuilder.append("\n");
+        }
+        displayedReceiptBuilder.append(lines[index]);
+        receiptView.setReceipt(displayedReceiptBuilder.toString());
+        receiptScroll.post(() -> receiptScroll.fullScroll(View.FOCUS_DOWN));
+        handler.postDelayed(() -> appendLine(lines, index + 1), printLineDelay(index));
+    }
+
+    private long printLineDelay(int index) {
+        String speed = prefs.getString(KEY_PRINT_SPEED, PRINT_SPEED_NORMAL);
+        if (PRINT_SPEED_SLOW.equals(speed)) {
+            return index < 8 ? 90L : 55L;
+        }
+        return index < 8 ? 55L : 34L;
+    }
+
+    private void finishReceiptPrint() {
+        isPrinting = false;
+        statusText.setVisibility(View.GONE);
+        refreshReceiptExtras(true);
+        updateButtons();
+    }
+
+    private String generateReceipt(boolean daily) {
+        ContentTheme probeTheme = pickProbeTheme();
+        RareReceiptType rareType = pickRareReceiptType(daily);
+        if (rareType != null) {
+            return generateRareReceipt(daily, rareType, probeTheme);
+        }
+
+        String shop = pick(content.shops);
+        String cashier = pick(content.cashiers);
+        String checkNo = String.valueOf(1000 + random.nextInt(9000));
+        String date = formatDate(new Date());
+
+        int itemCount = 4 + random.nextInt(2);
+        List<String> items = shuffledItems(probeTheme, itemCount);
+
+        StringBuilder receipt = new StringBuilder();
+        appendReceiptHeader(receipt, shop, cashier, checkNo, daily ? "ДЕНЬ" : "БОНУС", date);
+        appendItems(receipt, items, itemCount, "0.00");
+
+        receipt.append("------------------------------\n");
+        receipt.append("ИТОГО: ").append(pick(content.moods)).append("\n");
+        receipt.append("ОПЛАТА: принято без понимания\n\n");
+
+        PickedText prediction = pickPrediction();
+        receipt.append("ПРЕДСКАЗАНИЕ:\n");
+        receipt.append(prediction.text).append("\n\n");
+        receipt.append("Спасибо, что выбрали случайность.");
+        recordReceiptGenerated(daily, prediction.tone, null);
+        return receipt.toString();
+    }
+
+    private ContentTheme pickProbeTheme() {
+        if (content.themes.length == 0) {
+            return null;
+        }
+
+        List<String> recent = readRecent(KEY_RECENT_THEMES);
+        List<ContentTheme> candidates = new ArrayList<>();
+        List<Integer> weights = new ArrayList<>();
+        int totalWeight = GENERAL_RECEIPT_WEIGHT;
+        for (ContentTheme theme : content.themes) {
+            int weight = themeWeight(theme, recent);
+            if (weight > 0) {
+                candidates.add(theme);
+                weights.add(weight);
+                totalWeight += weight;
+            }
+        }
+
+        if (candidates.isEmpty() || random.nextInt(totalWeight) < GENERAL_RECEIPT_WEIGHT) {
+            return null;
+        }
+
+        int ticket = random.nextInt(totalWeight - GENERAL_RECEIPT_WEIGHT);
+        for (int i = 0; i < candidates.size(); i++) {
+            ticket -= weights.get(i);
+            if (ticket < 0) {
+                ContentTheme selected = candidates.get(i);
+                int limit = Math.min(RECENT_THEME_LIMIT, Math.max(0, content.themes.length - 1));
+                rememberRecent(KEY_RECENT_THEMES, selected.key, limit);
+                return selected;
+            }
+        }
+        return null;
+    }
+
+    private int themeWeight(ContentTheme theme, List<String> recentThemes) {
+        int score = prefs.getInt(themeScoreKey(theme.key), 0);
+        int weight = BASE_THEME_WEIGHT + score * THEME_SCORE_STEP_WEIGHT + timeThemeBonus(theme.key);
+        if (recentThemes.contains(theme.key)) {
+            weight = Math.max(3, weight / 4);
+        }
+        return Math.max(1, weight);
+    }
+
+    private int timeThemeBonus(String themeKey) {
+        Calendar calendar = Calendar.getInstance();
+        int hour = calendar.get(Calendar.HOUR_OF_DAY);
+        int day = calendar.get(Calendar.DAY_OF_WEEK);
+        boolean weekday = day != Calendar.SATURDAY && day != Calendar.SUNDAY;
+
+        if ("office".equals(themeKey) && weekday && hour >= 9 && hour <= 18) {
+            return 5;
+        }
+        if ("school".equals(themeKey) && weekday && hour >= 7 && hour <= 15) {
+            return 4;
+        }
+        if ("student".equals(themeKey) && ((weekday && hour >= 10 && hour <= 22) || hour >= 23 || hour <= 2)) {
+            return 4;
+        }
+        if ("gaming".equals(themeKey) && (hour >= 19 || hour <= 2 || !weekday)) {
+            return 5;
+        }
+        return 0;
+    }
+
+    private RareReceiptType pickRareReceiptType(boolean daily) {
+        if (random.nextInt(profileRareChance(daily)) != 0) {
+            return null;
+        }
+        return pickRareTypeAvoidingRecent();
+    }
+
+    private int profileRareChance(boolean daily) {
+        int chance = daily ? 8 : 7;
+        int extraCount = prefs.getInt(KEY_EXTRA_RECEIPT_COUNT, 0);
+        int shareCount = prefs.getInt(KEY_SHARE_COUNT, 0);
+        if (extraCount >= 5) {
+            chance--;
+        }
+        if (shareCount >= 3) {
+            chance--;
+        }
+        return Math.max(5, chance);
+    }
+
+    private RareReceiptType pickRareTypeAvoidingRecent() {
+        List<String> recent = readRecent(KEY_RECENT_RARE_TYPES);
+        List<RareReceiptType> candidates = new ArrayList<>();
+        for (RareReceiptType type : RARE_RECEIPT_TYPES) {
+            if (!recent.contains(type.name())) {
+                candidates.add(type);
+            }
+        }
+
+        RareReceiptType selected;
+        if (candidates.isEmpty()) {
+            selected = RARE_RECEIPT_TYPES[random.nextInt(RARE_RECEIPT_TYPES.length)];
+        } else {
+            selected = candidates.get(random.nextInt(candidates.size()));
+        }
+
+        int limit = Math.min(RECENT_RARE_TYPE_LIMIT, Math.max(0, RARE_RECEIPT_TYPES.length - 1));
+        rememberRecent(KEY_RECENT_RARE_TYPES, selected.name(), limit);
+        return selected;
+    }
+
+    private String generateRareReceipt(boolean daily, RareReceiptType type, ContentTheme probeTheme) {
+        String cashier = pick(content.cashiers);
+        String checkNo = String.valueOf(1000 + random.nextInt(9000));
+        StringBuilder receipt = new StringBuilder();
+
+        switch (type) {
+            case PAYMENT_DECLINED:
+                int declinedItemCount = 3 + random.nextInt(2);
+                List<String> declinedItems = shuffledItems(probeTheme, declinedItemCount);
+                appendReceiptHeader(receipt, "Терминал отказанных операций", cashier, checkNo,
+                        "ОТКЛОНЕНО", formatDate(new Date()));
+                appendItems(receipt, declinedItems, declinedItemCount, "0.00");
+                receipt.append("------------------------------\n");
+                receipt.append("ОПЛАТА ОТКЛОНЕНА\n");
+                receipt.append("ПРИЧИНА: ").append(pick(DECLINE_REASONS)).append("\n");
+                receipt.append("ИТОГО: действие не требуется\n\n");
+                receipt.append("ПРЕДСКАЗАНИЕ:\n");
+                receipt.append(pickRarePrediction(type)).append("\n\n");
+                receipt.append("Спасибо, что не оплатили лишнее.");
+                break;
+
+            case FATE_REFUND:
+                int refundItemCount = 3 + random.nextInt(2);
+                List<String> refundItems = shuffledItems(probeTheme, refundItemCount);
+                appendReceiptHeader(receipt, "Отдел возврата судьбы", cashier, checkNo,
+                        "ВОЗВРАТ", formatDate(new Date()));
+                appendItems(receipt, refundItems, refundItemCount, "-0.00");
+                receipt.append("------------------------------\n");
+                receipt.append("ВОЗВРАТ СУДЬБЫ\n");
+                receipt.append("ИТОГО: тревога возвращена поставщику\n");
+                receipt.append("ОПЛАТА: аннулировано без объяснений\n\n");
+                receipt.append("ПРЕДСКАЗАНИЕ:\n");
+                receipt.append(pickRarePrediction(type)).append("\n\n");
+                receipt.append("Спасибо, что сохранили чек.");
+                break;
+
+            case FUTURE_RECEIPT:
+                List<String> futureItems = shuffledItems(probeTheme, 4);
+                appendReceiptHeader(receipt, "Касса из будущего", cashier, checkNo,
+                        "БУДУЩЕЕ", futureDate());
+                appendItems(receipt, futureItems, 4, "0.00");
+                receipt.append("------------------------------\n");
+                receipt.append("ЧЕК ИЗ БУДУЩЕГО\n");
+                receipt.append("ПОМЕТКА: документ прибыл раньше владельца\n");
+                receipt.append("ИТОГО: будет понятнее позже\n\n");
+                receipt.append("ПРЕДСКАЗАНИЕ:\n");
+                receipt.append(pickRarePrediction(type)).append("\n\n");
+                receipt.append("Спасибо, что дождались заранее.");
+                break;
+
+            case SERVICE_DOCUMENT:
+                appendReceiptHeader(receipt, "Служебный отдел Вселенной", cashier, checkNo,
+                        "АКТ", formatDate(new Date()));
+                receipt.append(String.format(Locale.ROOT, "1 x %-25s %4s\n",
+                        shorten(pick(SERVICE_ACTS), 25), "0.00"));
+                receipt.append(String.format(Locale.ROOT, "1 x %-25s %4s\n",
+                        shorten(pick(SERVICE_ACTS), 25), "0.00"));
+                receipt.append("------------------------------\n");
+                receipt.append("СЛУЖЕБНЫЙ ДОКУМЕНТ\n");
+                receipt.append("ОСНОВАНИЕ: ").append(pick(content.rareNotes)).append("\n");
+                receipt.append("ИТОГО: акт принят к сведению\n\n");
+                receipt.append("ПРЕДСКАЗАНИЕ:\n");
+                receipt.append(pickRarePrediction(type)).append("\n\n");
+                receipt.append("Подпись: Дежурная вероятность.");
+                break;
+
+            case NOT_FOR_YOU:
+                appendReceiptHeader(receipt, "Архив закрытых чеков", cashier, checkNo,
+                        "НЕ ДЛЯ ВАС", formatDate(new Date()));
+                for (int i = 0; i < 4; i++) {
+                    receipt.append(String.format(Locale.ROOT, "1 x %-25s %4s\n",
+                            shorten(pick(CLASSIFIED_LINES), 25), "0.00"));
+                }
+                receipt.append("------------------------------\n");
+                receipt.append("ДОКУМЕНТ НЕ ДЛЯ ВАС\n");
+                receipt.append("ДОСТУП: частичный\n");
+                receipt.append("ИТОГО: достаточно знать главное\n\n");
+                receipt.append("ПРЕДСКАЗАНИЕ:\n");
+                receipt.append(pickRarePrediction(type)).append("\n\n");
+                receipt.append("Спасибо, что не вскрыли лишнее.");
+                break;
+        }
+
+        recordReceiptGenerated(daily, null, type);
+        return receipt.toString();
+    }
+
+    private void appendReceiptHeader(StringBuilder receipt, String shop, String cashier,
+                                     String checkNo, String checkType, String date) {
+        receipt.append("ООО \"Случайность и Партнеры\"\n");
+        receipt.append(shop).append("\n");
+        receipt.append("Кассир: ").append(cashier).append("\n");
+        receipt.append("ЧЕК N ").append(checkNo).append(" / ").append(checkType).append("\n");
+        receipt.append("Дата: ").append(date).append("\n");
+        receipt.append("------------------------------\n");
+    }
+
+    private void appendItems(StringBuilder receipt, List<String> items, int count, String price) {
+        int safeCount = Math.min(count, items.size());
+        for (int i = 0; i < safeCount; i++) {
+            String name = shorten(items.get(i), 25);
+            receipt.append(String.format(Locale.ROOT, "1 x %-25s %4s\n", name, price));
+        }
+    }
+
+    private List<String> shuffledItems(ContentTheme probeTheme, int displayCount) {
+        List<String> items = new ArrayList<>();
+        List<String> recentItems = readRecent(KEY_RECENT_ITEMS);
+        List<String> returnedItems = readRecent(KEY_RETURNED_ITEMS);
+        List<String> likedItems = readRecent(KEY_LIKED_ITEMS);
+        String probeItem = pickThemeProbeItem(probeTheme, recentItems, returnedItems);
+        ToneBuckets itemPool = content.items;
+        int targetCount = Math.min(8, Math.max(displayCount, itemPool.totalCount()));
+        int attempts = 0;
+        while (items.size() < targetCount && attempts < targetCount * 12) {
+            String item = pickItem(itemPool, recentItems, returnedItems, likedItems, items);
+            if (item != null && !items.contains(item)) {
+                items.add(item);
+            }
+            attempts++;
+        }
+        if (items.size() < targetCount) {
+            List<String> fallback = itemPool.all();
+            Collections.shuffle(fallback, random);
+            for (String item : fallback) {
+                if (!items.contains(item)) {
+                    items.add(item);
+                    if (items.size() == targetCount) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (probeItem != null && !containsEquivalentItem(items, probeItem)) {
+            int visibleSlots = Math.max(1, Math.min(displayCount, items.size() + 1));
+            items.add(random.nextInt(visibleSlots), probeItem);
+            if (items.size() > targetCount) {
+                items.remove(items.size() - 1);
+            }
+        }
+
+        rememberRecentItems(visibleItems(items, displayCount));
+        return items;
+    }
+
+    private String pickThemeProbeItem(ContentTheme theme, List<String> recentItems, List<String> returnedItems) {
+        if (theme == null || theme.items.totalCount() == 0) {
+            return null;
+        }
+
+        boolean discount = theme.items.positive.length > 0
+                && random.nextInt(100) < DISCOUNT_PROBE_CHANCE_PERCENT;
+        String item;
+        if (discount) {
+            item = pickItemByDynamicWeight(theme.items.positive, new ArrayList<>(), recentItems, returnedItems);
+            return item == null ? null : discountItemName(item);
+        }
+
+        Tone preferredTone = random.nextInt(100) < 65 ? Tone.POSITIVE : Tone.NEUTRAL;
+        item = pickItemByDynamicWeight(bucketForTone(theme.items, preferredTone), new ArrayList<>(),
+                recentItems, returnedItems);
+        if (item == null && preferredTone != Tone.POSITIVE) {
+            item = pickItemByDynamicWeight(theme.items.positive, new ArrayList<>(), recentItems, returnedItems);
+        }
+        if (item == null && preferredTone != Tone.NEUTRAL) {
+            item = pickItemByDynamicWeight(theme.items.neutral, new ArrayList<>(), recentItems, returnedItems);
+        }
+        return item;
+    }
+
+    private String discountItemName(String item) {
+        return "Скидка: " + item;
+    }
+
+    private boolean containsEquivalentItem(List<String> items, String candidate) {
+        String canonicalCandidate = content.matchItemName(candidate);
+        for (String item : items) {
+            if (item.equals(candidate) || content.matchItemName(item).equals(canonicalCandidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<String> visibleItems(List<String> items, int displayCount) {
+        int limit = Math.min(displayCount, items.size());
+        return new ArrayList<>(items.subList(0, limit));
+    }
+
+    private String pickItem(ToneBuckets itemPool, List<String> recentItems, List<String> returnedItems,
+                            List<String> likedItems, List<String> selectedItems) {
+        List<Tone> tones = new ArrayList<>();
+        Tone preferredTone = pickTone(itemPool, ITEM_TONE_WEIGHTS);
+        tones.add(preferredTone);
+
+        List<Tone> fallbackTones = new ArrayList<>();
+        Collections.addAll(fallbackTones, Tone.values());
+        fallbackTones.remove(preferredTone);
+        Collections.shuffle(fallbackTones, random);
+        tones.addAll(fallbackTones);
+
+        for (Tone tone : tones) {
+            String item = pickItemByDynamicWeight(bucketForTone(itemPool, tone), selectedItems,
+                    recentItems, returnedItems, likedItems);
+            if (item != null) {
+                return item;
+            }
+        }
+        return pickItemByDynamicWeight(itemPool.all(), selectedItems, recentItems, returnedItems, likedItems);
+    }
+
+    private String pickItemByDynamicWeight(String[] values, List<String> selectedItems,
+                                           List<String> recentItems, List<String> returnedItems) {
+        return pickItemByDynamicWeight(values, selectedItems, recentItems, returnedItems, new ArrayList<>());
+    }
+
+    private String pickItemByDynamicWeight(String[] values, List<String> selectedItems,
+                                           List<String> recentItems, List<String> returnedItems,
+                                           List<String> likedItems) {
+        List<String> candidates = new ArrayList<>();
+        Collections.addAll(candidates, values);
+        return pickItemByDynamicWeight(candidates, selectedItems, recentItems, returnedItems, likedItems);
+    }
+
+    private String pickItemByDynamicWeight(List<String> values, List<String> selectedItems,
+                                           List<String> recentItems, List<String> returnedItems) {
+        return pickItemByDynamicWeight(values, selectedItems, recentItems, returnedItems, new ArrayList<>());
+    }
+
+    private String pickItemByDynamicWeight(List<String> values, List<String> selectedItems,
+                                           List<String> recentItems, List<String> returnedItems,
+                                           List<String> likedItems) {
+        List<String> candidates = new ArrayList<>();
+        List<Integer> weights = new ArrayList<>();
+        int totalWeight = 0;
+
+        for (String value : values) {
+            if (selectedItems.contains(value)) {
+                continue;
+            }
+            int weight = itemRecencyWeight(value, recentItems, returnedItems, likedItems);
+            candidates.add(value);
+            weights.add(weight);
+            totalWeight += weight;
+        }
+
+        if (candidates.isEmpty() || totalWeight <= 0) {
+            return null;
+        }
+
+        int ticket = random.nextInt(totalWeight);
+        for (int i = 0; i < candidates.size(); i++) {
+            ticket -= weights.get(i);
+            if (ticket < 0) {
+                return candidates.get(i);
+            }
+        }
+        return candidates.get(candidates.size() - 1);
+    }
+
+    private int itemRecencyWeight(String item, List<String> recentItems, List<String> returnedItems,
+                                  List<String> likedItems) {
+        int index = recentItems.indexOf(item);
+        int weight = index < 0 ? 100 : Math.min(100, 20 + index * 5);
+        int returnIndex = matchingMemoryIndex(item, returnedItems);
+        if (returnIndex >= 0) {
+            weight = Math.min(weight, Math.min(100, 8 + returnIndex * 6));
+        }
+        int likeIndex = matchingMemoryIndex(item, likedItems);
+        if (likeIndex >= 0) {
+            weight = Math.min(130, weight + Math.max(8, 24 - likeIndex * 3));
+        }
+        return weight;
+    }
+
+    private int matchingMemoryIndex(String item, List<String> memory) {
+        for (int i = 0; i < memory.size(); i++) {
+            if (ToneBuckets.matchesValue(item, memory.get(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void rememberRecentItems(List<String> items) {
+        if (items.isEmpty()) {
+            return;
+        }
+
+        int limit = Math.min(RECENT_ITEM_LIMIT, Math.max(0, content.totalItemCount() - 1));
+        if (limit <= 0) {
+            return;
+        }
+
+        JSONArray values = new JSONArray();
+        for (String item : items) {
+            if (values.length() >= limit) {
+                break;
+            }
+            values.put(item);
+        }
+
+        for (String oldItem : readRecent(KEY_RECENT_ITEMS)) {
+            if (!items.contains(oldItem)) {
+                values.put(oldItem);
+            }
+            if (values.length() >= limit) {
+                break;
+            }
+        }
+
+        prefs.edit().putString(KEY_RECENT_ITEMS, values.toString()).apply();
+    }
+
+    private PickedText pickPrediction() {
+        return pickWeightedAvoidingRecent(
+                content.predictions,
+                profilePredictionWeights(),
+                KEY_RECENT_PREDICTIONS,
+                RECENT_PREDICTION_LIMIT
+        );
+    }
+
+    private ToneWeights profilePredictionWeights() {
+        int positive = PREDICTION_TONE_WEIGHTS.positive;
+        int neutral = PREDICTION_TONE_WEIGHTS.neutral;
+        int negative = PREDICTION_TONE_WEIGHTS.negative;
+
+        Tone favoriteSharedTone = favoriteSharedTone();
+        if (favoriteSharedTone == Tone.POSITIVE) {
+            positive += 12;
+        } else if (favoriteSharedTone == Tone.NEUTRAL) {
+            neutral += 12;
+        } else if (favoriteSharedTone == Tone.NEGATIVE) {
+            negative += 8;
+        }
+
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        if (hour >= 6 && hour <= 10) {
+            positive += 8;
+        } else if (hour >= 22 || hour <= 4) {
+            neutral += 8;
+        }
+
+        if (prefs.getInt(KEY_EXTRA_RECEIPT_COUNT, 0) >= 5) {
+            neutral += 6;
+        }
+
+        negative = Math.min(negative, 25);
+        return new ToneWeights(positive, neutral, negative);
+    }
+
+    private Tone favoriteSharedTone() {
+        int positive = prefs.getInt(toneKey(KEY_SHARED_TONE_PREFIX, Tone.POSITIVE), 0);
+        int neutral = prefs.getInt(toneKey(KEY_SHARED_TONE_PREFIX, Tone.NEUTRAL), 0);
+        int negative = prefs.getInt(toneKey(KEY_SHARED_TONE_PREFIX, Tone.NEGATIVE), 0);
+        int max = Math.max(positive, Math.max(neutral, negative));
+
+        if (max < 2) {
+            return null;
+        }
+        if (positive == max && positive > neutral && positive > negative) {
+            return Tone.POSITIVE;
+        }
+        if (neutral == max && neutral > positive && neutral > negative) {
+            return Tone.NEUTRAL;
+        }
+        if (negative == max && negative > positive && negative > neutral) {
+            return Tone.NEGATIVE;
+        }
+        return null;
+    }
+
+    private PickedText pickWeightedAvoidingRecent(ToneBuckets buckets, ToneWeights weights,
+                                                  String recentKey, int memoryLimit) {
+        List<String> recent = readRecent(recentKey);
+        Tone selectedTone = pickTone(buckets, weights);
+        String selected = pickAvoidingRecent(bucketForTone(buckets, selectedTone), recent);
+
+        if (selected == null) {
+            List<Tone> fallbackTones = new ArrayList<>();
+            Collections.addAll(fallbackTones, Tone.values());
+            Collections.shuffle(fallbackTones, random);
+            for (Tone tone : fallbackTones) {
+                selected = pickAvoidingRecent(bucketForTone(buckets, tone), recent);
+                if (selected != null) {
+                    selectedTone = tone;
+                    break;
+                }
+            }
+        }
+
+        if (selected == null) {
+            PickedText fallback = pickWeightedText(buckets, weights);
+            selected = fallback.text;
+            selectedTone = fallback.tone;
+        }
+
+        rememberRecent(recentKey, selected, memoryLimit);
+        return new PickedText(selected, selectedTone);
+    }
+
+    private String pickRarePrediction(RareReceiptType type) {
+        String[] values = rarePredictionsFor(type);
+        int limit = Math.min(RECENT_RARE_PREDICTION_LIMIT, Math.max(0, values.length - 1));
+        return pickAvoidingRecent(values, recentRarePredictionKey(type), limit);
+    }
+
+    private String[] rarePredictionsFor(RareReceiptType type) {
+        switch (type) {
+            case PAYMENT_DECLINED:
+                return content.paymentDeclinedPredictions;
+            case FATE_REFUND:
+                return content.fateRefundPredictions;
+            case FUTURE_RECEIPT:
+                return content.futurePredictions;
+            case SERVICE_DOCUMENT:
+                return content.serviceDocumentPredictions;
+            case NOT_FOR_YOU:
+                return content.classifiedPredictions;
+            default:
+                return DEFAULT_PREDICTIONS;
+        }
+    }
+
+    private String pickAvoidingRecent(String[] values, String recentKey, int memoryLimit) {
+        List<String> recent = readRecent(recentKey);
+        String selected = pickAvoidingRecent(values, recent);
+        if (selected == null) {
+            selected = pick(values);
+        }
+        rememberRecent(recentKey, selected, memoryLimit);
+        return selected;
+    }
+
+    private String pickAvoidingRecent(String[] values, List<String> recent) {
+        List<String> candidates = new ArrayList<>();
+        for (String value : values) {
+            if (!recent.contains(value)) {
+                candidates.add(value);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        return candidates.get(random.nextInt(candidates.size()));
+    }
+
+    private List<String> readRecent(String key) {
+        List<String> values = new ArrayList<>();
+        try {
+            JSONArray array = new JSONArray(prefs.getString(key, "[]"));
+            for (int i = 0; i < array.length(); i++) {
+                String value = array.optString(i, "").trim();
+                if (!value.isEmpty()) {
+                    values.add(value);
+                }
+            }
+        } catch (JSONException ignored) {
+            // Broken preference data should not break the cash register.
+        }
+        return values;
+    }
+
+    private void rememberRecent(String key, String value, int limit) {
+        if (value == null || value.trim().isEmpty() || limit <= 0) {
+            return;
+        }
+
+        JSONArray values = new JSONArray();
+        values.put(value);
+        for (String oldValue : readRecent(key)) {
+            if (!oldValue.equals(value)) {
+                values.put(oldValue);
+            }
+            if (values.length() >= limit) {
+                break;
+            }
+        }
+        prefs.edit().putString(key, values.toString()).apply();
+    }
+
+    private String formatDate(Date date) {
+        return new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(date);
+    }
+
+    private String futureDate() {
+        Calendar calendar = Calendar.getInstance();
+        calendar.add(Calendar.DAY_OF_YEAR, 1 + random.nextInt(7));
+        calendar.add(Calendar.MINUTE, 10 + random.nextInt(240));
+        return formatDate(calendar.getTime());
+    }
+
+    private void addToHistory(String receipt) {
+        try {
+            JSONArray oldHistory = new JSONArray(prefs.getString(KEY_HISTORY, "[]"));
+            JSONArray newHistory = new JSONArray();
+            newHistory.put(receipt);
+            int limit = Math.min(oldHistory.length(), 24);
+            for (int i = 0; i < limit; i++) {
+                newHistory.put(oldHistory.getString(i));
+            }
+            prefs.edit().putString(KEY_HISTORY, newHistory.toString()).apply();
+        } catch (JSONException ignored) {
+            JSONArray newHistory = new JSONArray();
+            newHistory.put(receipt);
+            prefs.edit().putString(KEY_HISTORY, newHistory.toString()).apply();
+        }
+    }
+
+    private void recordReceiptGenerated(boolean daily, Tone tone, RareReceiptType rareType) {
+        SharedPreferences.Editor editor = prefs.edit();
+        increment(editor, daily ? KEY_DAILY_RECEIPT_COUNT : KEY_EXTRA_RECEIPT_COUNT);
+        if (tone != null) {
+            increment(editor, toneKey(KEY_GENERATED_TONE_PREFIX, tone));
+        }
+        if (rareType != null) {
+            increment(editor, KEY_RARE_RECEIPT_COUNT);
+            increment(editor, anomalyCountKey(rareType));
+            editor.putString(anomalyLastDateKey(rareType), formatDate(new Date()));
+        }
+        editor.apply();
+    }
+
+    private void migrateAnomalyCollection() {
+        if (prefs.getBoolean(KEY_ANOMALY_COLLECTION_MIGRATED, false)) {
+            return;
+        }
+
+        int[] counts = new int[RARE_RECEIPT_TYPES.length];
+        String[] lastDates = new String[RARE_RECEIPT_TYPES.length];
+        try {
+            JSONArray history = new JSONArray(prefs.getString(KEY_HISTORY, "[]"));
+            for (int i = 0; i < history.length(); i++) {
+                String receipt = history.optString(i, "");
+                RareReceiptType type = detectRareReceiptType(receipt);
+                if (type == null) {
+                    continue;
+                }
+                int index = type.ordinal();
+                counts[index]++;
+                if (lastDates[index] == null) {
+                    lastDates[index] = extractReceiptDate(receipt);
+                }
+            }
+        } catch (JSONException ignored) {
+            // A damaged archive should not block the rest of the local profile.
+        }
+
+        SharedPreferences.Editor editor = prefs.edit();
+        for (RareReceiptType type : RARE_RECEIPT_TYPES) {
+            int index = type.ordinal();
+            if (counts[index] > 0) {
+                editor.putInt(anomalyCountKey(type), counts[index]);
+                if (lastDates[index] != null && !lastDates[index].isEmpty()) {
+                    editor.putString(anomalyLastDateKey(type), lastDates[index]);
+                }
+            }
+        }
+        editor.putBoolean(KEY_ANOMALY_COLLECTION_MIGRATED, true).apply();
+    }
+
+    private String extractReceiptDate(String receipt) {
+        for (String line : receipt.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("Дата:")) {
+                return trimmed.substring("Дата:".length()).trim();
+            }
+        }
+        return "";
+    }
+
+    private void recordShareAttempt(String receipt) {
+        SharedPreferences.Editor editor = prefs.edit();
+        increment(editor, KEY_SHARE_COUNT);
+
+        Tone tone = content.toneOfPrediction(extractPredictionText(receipt));
+        if (tone != null) {
+            increment(editor, toneKey(KEY_SHARED_TONE_PREFIX, tone));
+        }
+        if (isRareReceipt(receipt)) {
+            increment(editor, KEY_RARE_SHARE_COUNT);
+        }
+        ContentTheme theme = inferReceiptTheme(receipt);
+        if (theme != null) {
+            adjustThemeScore(editor, theme, 2);
+        }
+
+        editor.apply();
+    }
+
+    private ContentTheme inferReceiptTheme(String receipt) {
+        int bestScore = 0;
+        ContentTheme bestTheme = null;
+        boolean tie = false;
+
+        for (ContentTheme theme : content.themes) {
+            int score = 0;
+            for (ReceiptItem item : extractReceiptItems(receipt)) {
+                if (theme.matchesItem(item.canonicalName) || theme.matchesItem(item.displayName)) {
+                    score++;
+                }
+            }
+            if (theme.matchesPrediction(extractPredictionText(receipt))) {
+                score += 2;
+            }
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestTheme = theme;
+                tie = false;
+            } else if (score == bestScore && score > 0) {
+                tie = true;
+            }
+        }
+
+        return tie ? null : bestTheme;
+    }
+
+    private List<ReceiptItem> extractReceiptItems(String receipt) {
+        List<ReceiptItem> items = new ArrayList<>();
+        for (String line : receipt.split("\n")) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("1 x ")) {
+                continue;
+            }
+
+            String itemWithPrice = trimmed.substring(4).trim();
+            int splitAt = itemWithPrice.lastIndexOf(' ');
+            if (splitAt <= 0) {
+                continue;
+            }
+
+            String displayName = itemWithPrice.substring(0, splitAt).trim();
+            if (displayName.isEmpty() || containsReceiptItem(items, displayName)) {
+                continue;
+            }
+
+            String canonicalName = content.matchItemName(displayName);
+            items.add(new ReceiptItem(displayName, canonicalName));
+        }
+        return items;
+    }
+
+    private boolean containsReceiptItem(List<ReceiptItem> items, String displayName) {
+        for (ReceiptItem item : items) {
+            if (item.displayName.equals(displayName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void adjustThemeScore(ContentTheme theme, int delta) {
+        if (theme == null) {
+            return;
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        adjustThemeScore(editor, theme, delta);
+        editor.apply();
+    }
+
+    private void adjustThemeScore(SharedPreferences.Editor editor, ContentTheme theme, int delta) {
+        String key = themeScoreKey(theme.key);
+        int next = Math.max(THEME_SCORE_MIN, Math.min(THEME_SCORE_MAX, prefs.getInt(key, 0) + delta));
+        editor.putInt(key, next);
+    }
+
+    private void increment(SharedPreferences.Editor editor, String key) {
+        editor.putInt(key, prefs.getInt(key, 0) + 1);
+    }
+
+    private String extractPredictionText(String receipt) {
+        StringBuilder prediction = new StringBuilder();
+        boolean collectPrediction = false;
+        for (String line : receipt.split("\n")) {
+            String trimmed = line.trim();
+            if (collectPrediction) {
+                if (trimmed.isEmpty()
+                        || trimmed.startsWith("Спасибо")
+                        || trimmed.startsWith("QR:")) {
+                    break;
+                }
+                if (prediction.length() > 0) {
+                    prediction.append(' ');
+                }
+                prediction.append(trimmed);
+            }
+
+            if (trimmed.startsWith("ПРЕДСКАЗАНИЕ:")) {
+                collectPrediction = true;
+            }
+        }
+        return prediction.toString();
+    }
+
+    private boolean isRareReceipt(String receipt) {
+        return detectRareReceiptType(receipt) != null;
+    }
+
+    private RareReceiptType detectRareReceiptType(String receipt) {
+        if (receipt.contains("ОПЛАТА ОТКЛОНЕНА") || receipt.contains("/ ОТКЛОНЕНО")) {
+            return RareReceiptType.PAYMENT_DECLINED;
+        }
+        if (receipt.contains("ВОЗВРАТ СУДЬБЫ") || receipt.contains("/ ВОЗВРАТ")) {
+            return RareReceiptType.FATE_REFUND;
+        }
+        if (receipt.contains("ЧЕК ИЗ БУДУЩЕГО") || receipt.contains("/ БУДУЩЕЕ")) {
+            return RareReceiptType.FUTURE_RECEIPT;
+        }
+        if (receipt.contains("СЛУЖЕБНЫЙ ДОКУМЕНТ") || receipt.contains("/ АКТ")) {
+            return RareReceiptType.SERVICE_DOCUMENT;
+        }
+        if (receipt.contains("ДОКУМЕНТ НЕ ДЛЯ ВАС") || receipt.contains("/ НЕ ДЛЯ ВАС")) {
+            return RareReceiptType.NOT_FOR_YOU;
+        }
+        return null;
+    }
+
+    private ReceiptVisualStyle visualStyleFor(String receipt) {
+        RareReceiptType type = detectRareReceiptType(receipt);
+        if (type == null) {
+            return ReceiptVisualStyle.REGULAR;
+        }
+        switch (type) {
+            case PAYMENT_DECLINED:
+                return ReceiptVisualStyle.DECLINED;
+            case FATE_REFUND:
+                return ReceiptVisualStyle.REFUND;
+            case FUTURE_RECEIPT:
+                return ReceiptVisualStyle.FUTURE;
+            case SERVICE_DOCUMENT:
+                return ReceiptVisualStyle.SERVICE;
+            case NOT_FOR_YOU:
+                return ReceiptVisualStyle.CLASSIFIED;
+            default:
+                return ReceiptVisualStyle.REGULAR;
+        }
+    }
+
+    private String anomalyCountKey(RareReceiptType type) {
+        return KEY_ANOMALY_COUNT_PREFIX + type.name().toLowerCase(Locale.ROOT);
+    }
+
+    private String anomalyLastDateKey(RareReceiptType type) {
+        return KEY_ANOMALY_LAST_DATE_PREFIX + type.name().toLowerCase(Locale.ROOT);
+    }
+
+    private String anomalyCode(RareReceiptType type) {
+        return String.format(Locale.ROOT, "A-%02d", type.ordinal() + 1);
+    }
+
+    private String anomalyTitle(RareReceiptType type) {
+        switch (type) {
+            case PAYMENT_DECLINED:
+                return "Оплата отклонена";
+            case FATE_REFUND:
+                return "Возврат судьбы";
+            case FUTURE_RECEIPT:
+                return "Чек из будущего";
+            case SERVICE_DOCUMENT:
+                return "Служебный документ";
+            case NOT_FOR_YOU:
+                return "Документ не для вас";
+            default:
+                return "Неизвестная аномалия";
+        }
+    }
+
+    private void showHistory() {
+        try {
+            List<HistoryReceipt> history = readHistory();
+            final AlertDialog[] dialogRef = new AlertDialog[1];
+            View archiveView = createHistoryView(history, () -> {
+                if (dialogRef[0] != null) {
+                    dialogRef[0].dismiss();
+                }
+            });
+            dialogRef[0] = new AlertDialog.Builder(this)
+                    .setTitle("Архив чеков")
+                    .setView(archiveView)
+                    .setNegativeButton("Закрыть", null)
+                    .create();
+            dialogRef[0].setOnShowListener(dialog -> enterImmersiveMode());
+            dialogRef[0].show();
+        } catch (JSONException e) {
+            Toast.makeText(this, "Архив поврежден", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void refreshReceiptExtras(boolean scrollToExtras) {
+        if (currentReceipt.isEmpty() || !prefs.getBoolean(KEY_SHOW_OFFERS, true)) {
+            receiptView.setReceiptExtras(Collections.emptyList(), false);
+            return;
+        }
+
+        receiptView.setReceiptExtras(buildUpsellOffers(), true);
+        if (scrollToExtras) {
+            receiptScroll.post(() -> receiptScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private void showSettingsDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setFillViewport(false);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(17), dp(18), dp(16));
+        panel.setBackground(rounded(
+                Color.rgb(31, 30, 28),
+                6,
+                Color.rgb(105, 100, 90),
+                1
+        ));
+        scrollView.addView(panel, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        TextView serviceLabel = makeReceiptDialogText(
+                "СЛУЖЕБНЫЙ РЕЖИМ / КАССА 01",
+                11,
+                Color.rgb(235, 194, 54),
+                true,
+                Gravity.CENTER
+        );
+        panel.addView(serviceLabel, matchWrap());
+
+        TextView title = makeReceiptDialogText(
+                "НАСТРОЙКИ ТЕРМИНАЛА",
+                19,
+                Color.WHITE,
+                true,
+                Gravity.CENTER
+        );
+        LinearLayout.LayoutParams titleParams = matchWrap();
+        titleParams.setMargins(0, dp(4), 0, dp(9));
+        panel.addView(title, titleParams);
+
+        View topDivider = new View(this);
+        topDivider.setBackgroundColor(Color.rgb(92, 88, 80));
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(1)
+        );
+        dividerParams.setMargins(0, 0, 0, dp(5));
+        panel.addView(topDivider, dividerParams);
+
+        Switch vibrationSwitch = makeSettingsSwitch(
+                "ВИБРАЦИЯ КЛАВИШ",
+                prefs.getBoolean(KEY_VIBRATION_ENABLED, true)
+        );
+        vibrationSwitch.setOnCheckedChangeListener((button, checked) ->
+                prefs.edit().putBoolean(KEY_VIBRATION_ENABLED, checked).apply());
+        panel.addView(vibrationSwitch, matchWrap());
+
+        Switch offersSwitch = makeSettingsSwitch(
+                "ДОПТОВАРЫ В ЧЕКЕ",
+                prefs.getBoolean(KEY_SHOW_OFFERS, true)
+        );
+        offersSwitch.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(KEY_SHOW_OFFERS, checked).apply();
+            refreshReceiptExtras(false);
+        });
+        panel.addView(offersSwitch, matchWrap());
+
+        Switch motionSwitch = makeSettingsSwitch(
+                "УМЕНЬШИТЬ АНИМАЦИЮ",
+                prefs.getBoolean(KEY_REDUCE_MOTION, false)
+        );
+        motionSwitch.setOnCheckedChangeListener((button, checked) ->
+                prefs.edit().putBoolean(KEY_REDUCE_MOTION, checked).apply());
+        panel.addView(motionSwitch, matchWrap());
+
+        TextView speedLabel = makeReceiptDialogText(
+                "СКОРОСТЬ ПЕЧАТИ",
+                11,
+                COLOR_MUTED,
+                true,
+                Gravity.START
+        );
+        LinearLayout.LayoutParams speedLabelParams = matchWrap();
+        speedLabelParams.setMargins(0, dp(8), 0, dp(7));
+        panel.addView(speedLabel, speedLabelParams);
+
+        LinearLayout speedRow = new LinearLayout(this);
+        speedRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] speedLabels = {"МЕДЛЕННО", "ОБЫЧНО", "СРАЗУ"};
+        String[] speedValues = {PRINT_SPEED_SLOW, PRINT_SPEED_NORMAL, PRINT_SPEED_INSTANT};
+        Button[] speedButtons = new Button[speedValues.length];
+        String selectedSpeed = prefs.getString(KEY_PRINT_SPEED, PRINT_SPEED_NORMAL);
+        for (int i = 0; i < speedValues.length; i++) {
+            String speedValue = speedValues[i];
+            Button speedButton = makeButton(speedLabels[i], COLOR_PANEL, Color.WHITE);
+            speedButton.setTextSize(10);
+            speedButton.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            speedButton.setPadding(dp(3), 0, dp(3), 0);
+            styleSpeedButton(speedButton, speedValue.equals(selectedSpeed));
+            speedButtons[i] = speedButton;
+            speedButton.setOnClickListener(view -> {
+                prefs.edit().putString(KEY_PRINT_SPEED, speedValue).apply();
+                for (int j = 0; j < speedButtons.length; j++) {
+                    styleSpeedButton(speedButtons[j], speedValues[j].equals(speedValue));
+                }
+            });
+            speedRow.addView(speedButton, rowButtonParams(i == 0 ? 0 : dp(3),
+                    i == speedValues.length - 1 ? 0 : dp(3)));
+        }
+        panel.addView(speedRow, matchWrap());
+
+        TextView operationsLabel = makeReceiptDialogText(
+                "СЕРВИСНЫЕ ОПЕРАЦИИ",
+                11,
+                COLOR_MUTED,
+                true,
+                Gravity.START
+        );
+        LinearLayout.LayoutParams operationsParams = matchWrap();
+        operationsParams.setMargins(0, dp(16), 0, dp(7));
+        panel.addView(operationsLabel, operationsParams);
+
+        Button resetProfileButton = makeButton(
+                "СБРОСИТЬ ПРЕДПОЧТЕНИЯ",
+                Color.rgb(235, 194, 54),
+                COLOR_INK
+        );
+        resetProfileButton.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        resetProfileButton.setTextSize(12);
+        resetProfileButton.setBackground(terminalKey(
+                Color.rgb(235, 194, 54),
+                Color.rgb(186, 145, 34),
+                Color.rgb(255, 220, 92)
+        ));
+        resetProfileButton.setOnClickListener(view -> showSettingsConfirmation(
+                "СБРОС ПРЕДПОЧТЕНИЙ",
+                "Забыть выбранные и отмененные товары, любимые темы и недавние фразы? Архив останется на месте.",
+                "СБРОСИТЬ",
+                this::resetPersonalization
+        ));
+        panel.addView(resetProfileButton, fullButtonParams());
+
+        Button clearArchiveButton = makeButton(
+                "ОЧИСТИТЬ АРХИВ И РЕЕСТР",
+                Color.rgb(199, 61, 50),
+                Color.WHITE
+        );
+        clearArchiveButton.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        clearArchiveButton.setTextSize(12);
+        clearArchiveButton.setBackground(terminalKey(
+                Color.rgb(199, 61, 50),
+                Color.rgb(151, 42, 36),
+                Color.rgb(238, 104, 91)
+        ));
+        clearArchiveButton.setOnClickListener(view -> showSettingsConfirmation(
+                "ОЧИСТКА КАССЫ",
+                "Удалить все сохраненные чеки и прогресс реестра аномалий? Отменить эту операцию нельзя.",
+                "ОЧИСТИТЬ",
+                () -> {
+                    clearArchiveAndCollection();
+                    dialog.dismiss();
+                }
+        ));
+        LinearLayout.LayoutParams clearParams = fullButtonParams();
+        clearParams.setMargins(0, dp(7), 0, 0);
+        panel.addView(clearArchiveButton, clearParams);
+
+        TextView localData = makeReceiptDialogText(
+                "ДАННЫЕ ХРАНЯТСЯ ТОЛЬКО НА ЭТОМ УСТРОЙСТВЕ",
+                10,
+                Color.rgb(156, 151, 141),
+                false,
+                Gravity.CENTER
+        );
+        LinearLayout.LayoutParams localDataParams = matchWrap();
+        localDataParams.setMargins(0, dp(14), 0, dp(9));
+        panel.addView(localData, localDataParams);
+
+        Button closeButton = makeButton("ГОТОВО", Color.rgb(62, 159, 87), Color.WHITE);
+        closeButton.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        closeButton.setBackground(terminalKey(
+                Color.rgb(62, 159, 87),
+                Color.rgb(43, 121, 65),
+                Color.rgb(106, 196, 128)
+        ));
+        closeButton.setOnClickListener(view -> dialog.dismiss());
+        panel.addView(closeButton, fullButtonParams());
+
+        dialog.setContentView(scrollView);
+        dialog.setOnShowListener(dialogInterface -> {
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                WindowManager.LayoutParams attributes = window.getAttributes();
+                attributes.dimAmount = 0.82f;
+                window.setAttributes(attributes);
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                int availableWidth = getResources().getDisplayMetrics().widthPixels - dp(24);
+                window.setLayout(Math.min(availableWidth, dp(520)),
+                        WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            enterImmersiveMode();
+        });
+        dialog.show();
+    }
+
+    private Switch makeSettingsSwitch(String text, boolean checked) {
+        Switch switchView = new Switch(this);
+        switchView.setText(text);
+        switchView.setTextColor(Color.WHITE);
+        switchView.setTextSize(13);
+        switchView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        switchView.setGravity(Gravity.CENTER_VERTICAL);
+        switchView.setMinHeight(dp(46));
+        switchView.setPadding(dp(2), 0, dp(2), 0);
+        switchView.setChecked(checked);
+        switchView.setThumbTintList(new ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_checked},
+                        new int[0]
+                },
+                new int[]{Color.rgb(235, 194, 54), Color.rgb(145, 141, 132)}
+        ));
+        switchView.setTrackTintList(new ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_checked},
+                        new int[0]
+                },
+                new int[]{Color.rgb(103, 91, 47), Color.rgb(71, 69, 65)}
+        ));
+        return switchView;
+    }
+
+    private void styleSpeedButton(Button button, boolean selected) {
+        if (selected) {
+            button.setTextColor(COLOR_INK);
+            button.setBackground(terminalKey(
+                    Color.rgb(235, 194, 54),
+                    Color.rgb(186, 145, 34),
+                    Color.rgb(255, 220, 92)
+            ));
+        } else {
+            button.setTextColor(Color.WHITE);
+            button.setBackground(terminalKey(
+                    Color.rgb(55, 53, 49),
+                    Color.rgb(37, 36, 33),
+                    Color.rgb(105, 100, 90)
+            ));
+        }
+    }
+
+    private void showSettingsConfirmation(String title, String message, String actionLabel,
+                                          Runnable confirmedAction) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout paper = new LinearLayout(this);
+        paper.setOrientation(LinearLayout.VERTICAL);
+        paper.setPadding(dp(20), dp(18), dp(20), dp(16));
+        paper.setBackground(rounded(COLOR_PAPER, 3, Color.rgb(108, 98, 82), 1));
+
+        TextView serviceLabel = makeReceiptDialogText(
+                "ТРЕБУЕТСЯ ПОДТВЕРЖДЕНИЕ",
+                10,
+                Color.rgb(95, 88, 75),
+                true,
+                Gravity.CENTER
+        );
+        paper.addView(serviceLabel, matchWrap());
+
+        TextView titleView = makeReceiptDialogText(
+                title,
+                17,
+                COLOR_RED,
+                true,
+                Gravity.CENTER
+        );
+        LinearLayout.LayoutParams titleParams = matchWrap();
+        titleParams.setMargins(0, dp(5), 0, dp(10));
+        paper.addView(titleView, titleParams);
+
+        TextView messageView = makeReceiptDialogText(
+                message,
+                12,
+                COLOR_INK,
+                false,
+                Gravity.START
+        );
+        LinearLayout.LayoutParams messageParams = matchWrap();
+        messageParams.setMargins(0, 0, 0, dp(14));
+        paper.addView(messageView, messageParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancel = makeButton("ОТМЕНА", Color.rgb(68, 66, 61), Color.WHITE);
+        cancel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        cancel.setTextSize(12);
+        cancel.setBackground(terminalKey(
+                Color.rgb(68, 66, 61),
+                Color.rgb(45, 44, 41),
+                Color.rgb(115, 109, 98)
+        ));
+        cancel.setOnClickListener(view -> dialog.dismiss());
+        actions.addView(cancel, rowButtonParams(0, dp(4)));
+
+        Button confirm = makeButton(actionLabel, Color.rgb(199, 61, 50), Color.WHITE);
+        confirm.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        confirm.setTextSize(12);
+        confirm.setBackground(terminalKey(
+                Color.rgb(199, 61, 50),
+                Color.rgb(151, 42, 36),
+                Color.rgb(238, 104, 91)
+        ));
+        confirm.setOnClickListener(view -> {
+            dialog.dismiss();
+            confirmedAction.run();
+        });
+        actions.addView(confirm, rowButtonParams(dp(4), 0));
+        paper.addView(actions, matchWrap());
+
+        dialog.setContentView(paper);
+        dialog.setOnShowListener(dialogInterface -> {
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                WindowManager.LayoutParams attributes = window.getAttributes();
+                attributes.dimAmount = 0.86f;
+                window.setAttributes(attributes);
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                int availableWidth = getResources().getDisplayMetrics().widthPixels - dp(36);
+                window.setLayout(Math.min(availableWidth, dp(460)),
+                        WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            enterImmersiveMode();
+        });
+        dialog.show();
+    }
+
+    private void resetPersonalization() {
+        SharedPreferences.Editor editor = prefs.edit()
+                .remove(KEY_RECENT_ITEMS)
+                .remove(KEY_RETURNED_ITEMS)
+                .remove(KEY_LIKED_ITEMS)
+                .remove(KEY_RECENT_THEMES)
+                .remove(KEY_RECENT_PREDICTIONS)
+                .remove(KEY_RECENT_RARE_TYPES)
+                .remove(KEY_SHARE_COUNT)
+                .remove(KEY_RARE_SHARE_COUNT);
+        for (Tone tone : Tone.values()) {
+            editor.remove(toneKey(KEY_GENERATED_TONE_PREFIX, tone));
+            editor.remove(toneKey(KEY_SHARED_TONE_PREFIX, tone));
+        }
+        for (RareReceiptType type : RARE_RECEIPT_TYPES) {
+            editor.remove(recentRarePredictionKey(type));
+        }
+        for (ContentTheme theme : content.themes) {
+            editor.remove(themeScoreKey(theme.key));
+        }
+        editor.apply();
+        refreshReceiptExtras(false);
+        Toast.makeText(this, "Предпочтения кассы сброшены", Toast.LENGTH_SHORT).show();
+    }
+
+    private void clearArchiveAndCollection() {
+        SharedPreferences.Editor editor = prefs.edit()
+                .remove(KEY_HISTORY)
+                .remove(KEY_LAST_DAY)
+                .remove(KEY_LAST_RECEIPT)
+                .remove(KEY_RARE_RECEIPT_COUNT)
+                .remove(KEY_RECENT_RARE_TYPES)
+                .putBoolean(KEY_ANOMALY_COLLECTION_MIGRATED, true);
+        for (RareReceiptType type : RARE_RECEIPT_TYPES) {
+            editor.remove(anomalyCountKey(type));
+            editor.remove(anomalyLastDateKey(type));
+            editor.remove(recentRarePredictionKey(type));
+        }
+        editor.apply();
+
+        currentReceipt = "";
+        displayedReceiptBuilder.setLength(0);
+        receiptView.resetReceiptInteractions();
+        receiptView.setReceipt(blankReceipt());
+        receiptView.setReceiptExtras(Collections.emptyList(), false);
+        receiptScroll.scrollTo(0, 0);
+        statusText.setVisibility(View.GONE);
+        updateButtons();
+        Toast.makeText(this, "Архив и реестр очищены", Toast.LENGTH_SHORT).show();
+    }
+
+    private void performTerminalHaptic(View view) {
+        if (prefs.getBoolean(KEY_VIBRATION_ENABLED, true)) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        }
+    }
+
+    private void showCancelDialog() {
+        if (currentReceipt.isEmpty()) {
+            Toast.makeText(this, "Сначала пробей чек", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        List<ReceiptItem> items = extractReceiptItems(currentReceipt);
+        if (items.isEmpty()) {
+            Toast.makeText(this, "Охране нечего отменять", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Dialog dialog = new Dialog(this);
+        LinearLayout paper = new LinearLayout(this);
+        paper.setOrientation(LinearLayout.VERTICAL);
+        paper.setPadding(dp(22), dp(20), dp(22), dp(18));
+        paper.setBackground(rounded(COLOR_PAPER, 3, Color.rgb(108, 98, 82), 1));
+
+        TextView serviceLabel = makeReceiptDialogText(
+                "СЛУЖЕБНАЯ ОПЕРАЦИЯ",
+                12,
+                COLOR_INK,
+                true,
+                Gravity.CENTER
+        );
+        paper.addView(serviceLabel, matchWrap());
+
+        TextView title = makeReceiptDialogText(
+                "ОХРАНА, ОТМЕНА!",
+                19,
+                COLOR_RED,
+                true,
+                Gravity.CENTER
+        );
+        LinearLayout.LayoutParams titleParams = matchWrap();
+        titleParams.setMargins(0, dp(5), 0, dp(8));
+        paper.addView(title, titleParams);
+
+        TextView note = makeReceiptDialogText(
+                "Выберите позицию, пока старший кассир не смотрит.",
+                12,
+                Color.rgb(95, 88, 75),
+                false,
+                Gravity.CENTER
+        );
+        LinearLayout.LayoutParams noteParams = matchWrap();
+        noteParams.setMargins(0, 0, 0, dp(12));
+        paper.addView(note, noteParams);
+
+        for (ReceiptItem item : items) {
+            TextView itemView = makeReceiptDialogText(
+                    "1 x " + item.displayName + "    0.00\nНАЖАТЬ ДЛЯ СТОРНО",
+                    13,
+                    COLOR_INK,
+                    true,
+                    Gravity.START | Gravity.CENTER_VERTICAL
+            );
+            itemView.setPadding(dp(12), dp(9), dp(12), dp(9));
+            itemView.setBackground(rounded(Color.rgb(250, 242, 224), 2,
+                    Color.rgb(181, 168, 143), 1));
+            itemView.setOnClickListener(view -> {
+                dialog.dismiss();
+                cancelReceiptItem(item);
+            });
+            LinearLayout.LayoutParams itemParams = matchWrap();
+            itemParams.setMargins(0, 0, 0, dp(7));
+            paper.addView(itemView, itemParams);
+        }
+
+        TextView dismissButton = makeReceiptDialogText(
+                "КАССИР ПЕРЕДУМАЛ",
+                13,
+                COLOR_RED,
+                true,
+                Gravity.CENTER
+        );
+        dismissButton.setPadding(dp(12), dp(11), dp(12), dp(11));
+        dismissButton.setBackground(rounded(COLOR_PAPER, 3, COLOR_RED, 1));
+        dismissButton.setOnClickListener(view -> dialog.dismiss());
+        LinearLayout.LayoutParams dismissParams = matchWrap();
+        dismissParams.setMargins(0, dp(5), 0, 0);
+        paper.addView(dismissButton, dismissParams);
+
+        dialog.setContentView(paper);
+        dialog.setOnShowListener(dialogInterface -> {
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                WindowManager.LayoutParams attributes = window.getAttributes();
+                attributes.dimAmount = 0.78f;
+                window.setAttributes(attributes);
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                int width = getResources().getDisplayMetrics().widthPixels - dp(36);
+                window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            enterImmersiveMode();
+        });
+        dialog.show();
+    }
+
+    private TextView makeReceiptDialogText(String text, int textSize, int color,
+                                           boolean bold, int gravity) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(textSize);
+        view.setTextColor(color);
+        view.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
+        view.setGravity(gravity);
+        return view;
+    }
+
+    private void cancelReceiptItem(ReceiptItem item) {
+        String rememberedItem = item.canonicalName.isEmpty() ? item.displayName : item.canonicalName;
+        rememberRecent(KEY_RETURNED_ITEMS, rememberedItem, RETURNED_ITEM_LIMIT);
+        rememberRecent(KEY_RECENT_ITEMS, rememberedItem, RECENT_ITEM_LIMIT);
+
+        ContentTheme theme = content.themeOfItem(rememberedItem);
+        if (theme == null) {
+            theme = inferReceiptTheme(currentReceipt);
+        }
+        if (theme != null) {
+            adjustThemeScore(theme, -3);
+        }
+
+        receiptView.markCanceled(item);
+        performTerminalHaptic(receiptScroll);
+        receiptScroll.post(() -> receiptScroll.fullScroll(View.FOCUS_DOWN));
+        Toast.makeText(this, "ОХРАНА, ОТМЕНА: " + item.displayName, Toast.LENGTH_SHORT).show();
+    }
+
+    private List<UpsellOffer> buildUpsellOffers() {
+        List<UpsellOffer> offers = new ArrayList<>();
+        List<String> recentItems = readRecent(KEY_RECENT_ITEMS);
+        List<String> returnedItems = readRecent(KEY_RETURNED_ITEMS);
+        List<String> alreadyInReceipt = receiptCanonicalItems(currentReceipt);
+        List<String> selectedItems = new ArrayList<>();
+        List<String> selectedThemes = new ArrayList<>();
+
+        for (int i = 0; i < 8 && offers.size() < 2; i++) {
+            ContentTheme theme = pickOfferTheme(selectedThemes);
+            UpsellOffer offer = pickUpsellOffer(theme, recentItems, returnedItems, selectedItems, alreadyInReceipt);
+            if (offer != null) {
+                offers.add(offer);
+                selectedItems.add(offer.canonicalName);
+                selectedThemes.add(offer.theme.key);
+            }
+        }
+
+        return offers;
+    }
+
+    private ContentTheme pickOfferTheme(List<String> excludedThemeKeys) {
+        if (content.themes.length == 0) {
+            return null;
+        }
+
+        List<String> recentThemes = readRecent(KEY_RECENT_THEMES);
+        List<ContentTheme> candidates = new ArrayList<>();
+        List<Integer> weights = new ArrayList<>();
+        int totalWeight = 0;
+
+        for (ContentTheme theme : content.themes) {
+            if (excludedThemeKeys.contains(theme.key)) {
+                continue;
+            }
+            int weight = themeWeight(theme, recentThemes);
+            candidates.add(theme);
+            weights.add(weight);
+            totalWeight += weight;
+        }
+
+        if (candidates.isEmpty() || totalWeight <= 0) {
+            return null;
+        }
+
+        int ticket = random.nextInt(totalWeight);
+        for (int i = 0; i < candidates.size(); i++) {
+            ticket -= weights.get(i);
+            if (ticket < 0) {
+                return candidates.get(i);
+            }
+        }
+        return candidates.get(candidates.size() - 1);
+    }
+
+    private UpsellOffer pickUpsellOffer(ContentTheme theme, List<String> recentItems,
+                                        List<String> returnedItems, List<String> selectedItems,
+                                        List<String> alreadyInReceipt) {
+        if (theme == null || theme.items.totalCount() == 0) {
+            return null;
+        }
+
+        String item = pickUpsellItem(theme, recentItems, returnedItems, selectedItems, alreadyInReceipt);
+        if (item == null) {
+            return null;
+        }
+
+        int discountPercent = random.nextInt(100) < 78
+                ? 15 + random.nextInt(9) * 5
+                : 0;
+        return new UpsellOffer(item, item, theme, discountPercent);
+    }
+
+    private String pickUpsellItem(ContentTheme theme, List<String> recentItems,
+                                  List<String> returnedItems, List<String> selectedItems,
+                                  List<String> alreadyInReceipt) {
+        List<String> blocked = new ArrayList<>(selectedItems);
+        blocked.addAll(alreadyInReceipt);
+
+        String item = pickItemByDynamicWeight(theme.items.positive, blocked, recentItems, returnedItems);
+        if (item == null) {
+            item = pickItemByDynamicWeight(theme.items.neutral, blocked, recentItems, returnedItems);
+        }
+        return item;
+    }
+
+    private void acceptUpsellOffer(UpsellOffer offer) {
+        rememberRecent(KEY_LIKED_ITEMS, offer.canonicalName, LIKED_ITEM_LIMIT);
+        rememberRecent(KEY_RECENT_ITEMS, offer.canonicalName, RECENT_ITEM_LIMIT);
+        adjustThemeScore(offer.theme, 3);
+
+        receiptView.markOfferAccepted(offer.canonicalName);
+        performTerminalHaptic(receiptScroll);
+        Toast.makeText(this, "Касса добавила: " + offer.displayName, Toast.LENGTH_SHORT).show();
+    }
+
+    private List<String> receiptCanonicalItems(String receipt) {
+        List<String> items = new ArrayList<>();
+        for (ReceiptItem item : extractReceiptItems(receipt)) {
+            if (!item.canonicalName.isEmpty()) {
+                items.add(item.canonicalName);
+            }
+        }
+        return items;
+    }
+
+    private List<HistoryReceipt> readHistory() throws JSONException {
+        JSONArray history = new JSONArray(prefs.getString(KEY_HISTORY, "[]"));
+        List<HistoryReceipt> receipts = new ArrayList<>();
+        for (int i = 0; i < history.length(); i++) {
+            receipts.add(HistoryReceipt.from(history.getString(i), i));
+        }
+        return receipts;
+    }
+
+    private View createHistoryView(List<HistoryReceipt> history, Runnable closeDialog) {
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setFillViewport(false);
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(4), dp(2), dp(4), dp(2));
+        scrollView.addView(container, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        container.addView(createAnomalyCollectionView());
+
+        TextView receiptsTitle = archiveText("ПОСЛЕДНИЕ ЧЕКИ", 12, Typeface.BOLD, COLOR_MUTED);
+        LinearLayout.LayoutParams receiptsTitleParams = matchWrap();
+        receiptsTitleParams.setMargins(dp(4), dp(2), dp(4), dp(8));
+        container.addView(receiptsTitle, receiptsTitleParams);
+
+        if (history.isEmpty()) {
+            TextView empty = archiveText(
+                    "Архив пока пуст. Касса делает вид, что так и задумано.",
+                    13,
+                    Typeface.NORMAL,
+                    COLOR_MUTED
+            );
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(12), dp(18), dp(12), dp(18));
+            container.addView(empty, matchWrap());
+        }
+
+        for (HistoryReceipt receipt : history) {
+            container.addView(createHistoryCard(receipt, closeDialog));
+        }
+        return scrollView;
+    }
+
+    private View createAnomalyCollectionView() {
+        LinearLayout registry = new LinearLayout(this);
+        registry.setOrientation(LinearLayout.VERTICAL);
+        registry.setPadding(dp(14), dp(13), dp(14), dp(12));
+        registry.setBackground(rounded(COLOR_PAPER, 5, Color.rgb(205, 99, 77), 1));
+        LinearLayout.LayoutParams registryParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        registryParams.setMargins(0, 0, 0, dp(12));
+        registry.setLayoutParams(registryParams);
+
+        int discoveredCount = 0;
+        for (RareReceiptType type : RARE_RECEIPT_TYPES) {
+            if (prefs.getInt(anomalyCountKey(type), 0) > 0) {
+                discoveredCount++;
+            }
+        }
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        registry.addView(header, matchWrap());
+
+        TextView title = archiveText("РЕЕСТР АНОМАЛИЙ", 14, Typeface.BOLD, COLOR_INK);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+        ));
+
+        TextView counter = archiveText(
+                discoveredCount + " / " + RARE_RECEIPT_TYPES.length,
+                13,
+                Typeface.BOLD,
+                COLOR_RED
+        );
+        counter.setGravity(Gravity.CENTER);
+        counter.setPadding(dp(8), dp(3), dp(8), dp(3));
+        counter.setBackground(rounded(Color.rgb(255, 229, 220), 4, Color.rgb(226, 143, 125), 1));
+        header.addView(counter, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        LinearLayout progress = new LinearLayout(this);
+        progress.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams progressParams = matchWrap();
+        progressParams.setMargins(0, dp(10), 0, dp(10));
+        registry.addView(progress, progressParams);
+        for (RareReceiptType type : RARE_RECEIPT_TYPES) {
+            boolean discovered = prefs.getInt(anomalyCountKey(type), 0) > 0;
+            View segment = new View(this);
+            segment.setBackground(rounded(
+                    discovered ? COLOR_RED : Color.rgb(214, 204, 181),
+                    2
+            ));
+            LinearLayout.LayoutParams segmentParams = new LinearLayout.LayoutParams(
+                    0,
+                    dp(6),
+                    1f
+            );
+            segmentParams.setMargins(dp(2), 0, dp(2), 0);
+            progress.addView(segment, segmentParams);
+        }
+
+        for (int i = 0; i < RARE_RECEIPT_TYPES.length; i++) {
+            RareReceiptType type = RARE_RECEIPT_TYPES[i];
+            int count = prefs.getInt(anomalyCountKey(type), 0);
+            boolean discovered = count > 0;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(7), 0, dp(7));
+            registry.addView(row, matchWrap());
+
+            TextView code = archiveText(
+                    anomalyCode(type),
+                    11,
+                    Typeface.BOLD,
+                    discovered ? COLOR_RED : Color.rgb(142, 133, 114)
+            );
+            row.addView(code, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            row.addView(details, new LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+            ));
+
+            TextView name = archiveText(
+                    discovered ? anomalyTitle(type) : "???",
+                    13,
+                    Typeface.BOLD,
+                    discovered ? COLOR_INK : Color.rgb(142, 133, 114)
+            );
+            details.addView(name, matchWrap());
+
+            String lastDate = prefs.getString(anomalyLastDateKey(type), "");
+            String meta = discovered
+                    ? "найдено: " + count + (lastDate.isEmpty() ? "" : " · " + lastDate)
+                    : "не обнаружено";
+            TextView status = archiveText(meta, 11, Typeface.NORMAL, Color.rgb(95, 88, 75));
+            LinearLayout.LayoutParams statusParams = matchWrap();
+            statusParams.setMargins(0, dp(2), 0, 0);
+            details.addView(status, statusParams);
+
+            if (i < RARE_RECEIPT_TYPES.length - 1) {
+                View separator = new View(this);
+                separator.setBackgroundColor(Color.rgb(226, 217, 196));
+                registry.addView(separator, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(1)
+                ));
+            }
+        }
+
+        return registry;
+    }
+
+    private View createHistoryCard(HistoryReceipt receipt, Runnable closeDialog) {
+        ReceiptVisualStyle visualStyle = visualStyleFor(receipt.rawReceipt);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(rounded(COLOR_PAPER, 6, Color.rgb(226, 217, 196), 1));
+
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cardParams.setMargins(0, 0, 0, dp(10));
+        card.setLayoutParams(cardParams);
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(topRow, matchWrap());
+
+        TextView title = archiveText(receipt.number, 15, Typeface.BOLD, COLOR_INK);
+        topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badge = archiveText(
+                receipt.type,
+                11,
+                Typeface.BOLD,
+                receipt.rare ? visualStyle.accentColor : COLOR_INK
+        );
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        badge.setBackground(rounded(
+                receipt.rare ? visualStyle.paperColor : Color.rgb(235, 227, 205),
+                5,
+                receipt.rare ? visualStyle.borderColor : Color.rgb(214, 204, 181),
+                1
+        ));
+        topRow.addView(badge, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        if (!receipt.date.isEmpty()) {
+            TextView date = archiveText(receipt.date, 12, Typeface.NORMAL, Color.rgb(95, 88, 75));
+            LinearLayout.LayoutParams dateParams = matchWrap();
+            dateParams.setMargins(0, dp(3), 0, 0);
+            card.addView(date, dateParams);
+        }
+
+        TextView shop = archiveText(receipt.shop, 13, Typeface.BOLD, COLOR_INK);
+        LinearLayout.LayoutParams shopParams = matchWrap();
+        shopParams.setMargins(0, dp(8), 0, 0);
+        card.addView(shop, shopParams);
+
+        TextView prediction = archiveText(receipt.prediction, 14, Typeface.NORMAL, COLOR_INK);
+        prediction.setLineSpacing(0f, 1.08f);
+        LinearLayout.LayoutParams predictionParams = matchWrap();
+        predictionParams.setMargins(0, dp(7), 0, dp(10));
+        card.addView(prediction, predictionParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        card.addView(actions, matchWrap());
+
+        Button openButton = makeButton("Открыть", COLOR_RED, Color.WHITE);
+        Button shareOldButton = makeButton("Поделиться", COLOR_PANEL, Color.WHITE);
+        actions.addView(openButton, rowButtonParams(0, dp(4)));
+        actions.addView(shareOldButton, rowButtonParams(dp(4), 0));
+
+        openButton.setOnClickListener(view -> {
+            closeDialog.run();
+            printReceipt(receipt.rawReceipt, "чек из архива");
+        });
+        shareOldButton.setOnClickListener(view -> shareReceipt(receipt.rawReceipt));
+
+        return card;
+    }
+
+    private TextView archiveText(String text, int sizeSp, int style, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTextSize(sizeSp);
+        view.setTypeface(Typeface.create(Typeface.MONOSPACE, style));
+        return view;
+    }
+
+    private void shareReceipt() {
+        if (currentReceipt.isEmpty()) {
+            Toast.makeText(this, "Сначала пробей чек", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        shareReceipt(currentReceipt);
+    }
+
+    private void shareReceipt(String receipt) {
+        if (receipt.isEmpty()) {
+            Toast.makeText(this, "Сначала пробей чек", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        recordShareAttempt(receipt);
+        try {
+            Uri imageUri = createShareImage(receipt);
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("image/png");
+            intent.putExtra(Intent.EXTRA_SUBJECT, "Фискальный Оракул");
+            intent.putExtra(Intent.EXTRA_TEXT, "Мой чек от Фискального Оракула");
+            intent.putExtra(Intent.EXTRA_STREAM, imageUri);
+            intent.setClipData(ClipData.newUri(getContentResolver(), "Чек судьбы", imageUri));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent, "Поделиться чеком"));
+        } catch (IOException e) {
+            shareReceiptText(receipt);
+        }
+    }
+
+    private void shareReceiptText(String receipt) {
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_SUBJECT, "Фискальный Оракул");
+        intent.putExtra(Intent.EXTRA_TEXT, receipt);
+        startActivity(Intent.createChooser(intent, "Поделиться чеком"));
+    }
+
+    private Uri createShareImage(String receipt) throws IOException {
+        Bitmap bitmap = renderReceiptShareImage(receipt);
+        File folder = new File(getCacheDir(), "shared_receipts");
+        if (!folder.exists() && !folder.mkdirs()) {
+            throw new IOException("Could not create receipt cache folder");
+        }
+        cleanupOldShareImages(folder);
+
+        File file = new File(folder, "receipt-" + System.currentTimeMillis() + ".png");
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                throw new IOException("Could not encode receipt image");
+            }
+        } finally {
+            bitmap.recycle();
+        }
+        return ReceiptImageProvider.uriForFile(this, file);
+    }
+
+    private void cleanupOldShareImages(File folder) {
+        File[] files = folder.listFiles();
+        if (files == null) {
+            return;
+        }
+
+        long keepAfter = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+        for (File file : files) {
+            if (file.isFile() && file.getName().endsWith(".png") && file.lastModified() < keepAfter) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+    }
+
+    private Bitmap renderReceiptShareImage(String receipt) {
+        ReceiptVisualStyle visualStyle = visualStyleFor(receipt);
+        final int imageWidth = 1080;
+        final int outerMargin = 64;
+        final int paperWidth = imageWidth - outerMargin * 2;
+        final int paperPadding = 58;
+        final int topTear = 30;
+        final int bottomTear = 30;
+        final int contentWidth = paperWidth - paperPadding * 2;
+
+        Paint bodyPaint = textPaint(30, Typeface.NORMAL, visualStyle.inkColor);
+        Paint boldPaint = textPaint(31, Typeface.BOLD, visualStyle.inkColor);
+        Paint titlePaint = textPaint(34, Typeface.BOLD, visualStyle.inkColor);
+        Paint accentPaint = textPaint(30, Typeface.BOLD, visualStyle.accentColor);
+        Paint mutedPaint = textPaint(24, Typeface.NORMAL, visualStyle.mutedColor);
+
+        List<ReceiptRenderLine> lines = layoutReceiptLines(
+                receipt,
+                bodyPaint,
+                boldPaint,
+                titlePaint,
+                accentPaint,
+                contentWidth
+        );
+
+        int contentHeight = 0;
+        for (ReceiptRenderLine line : lines) {
+            contentHeight += line.height;
+        }
+
+        int paperHeight = topTear + paperPadding + contentHeight + paperPadding + bottomTear;
+        int imageHeight = paperHeight + outerMargin * 2;
+        Bitmap bitmap = Bitmap.createBitmap(imageWidth, imageHeight, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(COLOR_BG);
+        canvas.drawRect(0, 0, imageWidth, imageHeight, paint);
+        drawBackgroundGrain(canvas, imageWidth, imageHeight, receipt.hashCode());
+
+        int paperLeft = outerMargin;
+        int paperTop = outerMargin;
+        Path paperPath = receiptPaperPath(paperLeft, paperTop, paperWidth, paperHeight, receipt.hashCode());
+
+        paint.setColor(Color.argb(70, 0, 0, 0));
+        canvas.save();
+        canvas.translate(0, 10);
+        canvas.drawPath(paperPath, paint);
+        canvas.restore();
+
+        paint.setColor(visualStyle.paperColor);
+        canvas.drawPath(paperPath, paint);
+        drawPaperGrain(canvas, paperLeft, paperTop, paperWidth, paperHeight, receipt.hashCode());
+        drawReceiptStyleDecorations(canvas, visualStyle, paperPath, paperLeft, paperTop,
+                paperWidth, paperHeight, 2.5f, 19f);
+
+        int y = paperTop + topTear + paperPadding;
+        int textLeft = paperLeft + paperPadding;
+        int textRight = textLeft + contentWidth;
+        for (int i = 0; i < lines.size(); i++) {
+            ReceiptRenderLine line = lines.get(i);
+            int lineOffset = receiptLineOffset(visualStyle, line, i, 2.5f);
+            drawReceiptLine(canvas, line, textLeft + lineOffset, textRight + lineOffset, y,
+                    bodyPaint, boldPaint, titlePaint, accentPaint, mutedPaint,
+                    receipt.hashCode(), visualStyle);
+            drawReceiptLineOverlay(canvas, visualStyle, line, textLeft, textRight, y,
+                    2.5f, receipt.hashCode());
+            y += line.height;
+        }
+
+        return bitmap;
+    }
+
+    private List<ReceiptRenderLine> layoutReceiptLines(String receipt, Paint bodyPaint,
+                                                       Paint boldPaint, Paint titlePaint,
+                                                       Paint accentPaint, int width) {
+        List<ReceiptRenderLine> output = new ArrayList<>();
+        String[] rawLines = receipt.split("\n", -1);
+        boolean inPrediction = false;
+
+        for (int i = 0; i < rawLines.length; i++) {
+            String raw = rawLines[i];
+            if (raw.trim().isEmpty()) {
+                output.add(new ReceiptRenderLine("", "blank", lineHeight(bodyPaint, 0.85f)));
+                inPrediction = false;
+                continue;
+            }
+
+            if (raw.startsWith("----------------")) {
+                output.add(new ReceiptRenderLine("", "separator", lineHeight(bodyPaint, 1f)));
+                continue;
+            }
+
+            if (raw.startsWith("QR:")) {
+                continue;
+            }
+
+            String kind = "body";
+            Paint paint = bodyPaint;
+            if (i == 0 || i == 1) {
+                kind = "title";
+                paint = titlePaint;
+            } else if (raw.startsWith("ЧЕК N")
+                    || raw.startsWith("ИТОГО:")
+                    || raw.startsWith("ПРЕДСКАЗАНИЕ:")) {
+                kind = raw.startsWith("ПРЕДСКАЗАНИЕ:") ? "accent" : "bold";
+                paint = raw.startsWith("ПРЕДСКАЗАНИЕ:") ? accentPaint : boldPaint;
+                inPrediction = raw.startsWith("ПРЕДСКАЗАНИЕ:");
+            } else if (isRareHeaderLine(raw)) {
+                kind = "accent";
+                paint = accentPaint;
+            } else if (raw.startsWith("***")) {
+                kind = "accent";
+                paint = accentPaint;
+            } else if (inPrediction) {
+                kind = "prediction";
+                paint = boldPaint;
+            }
+
+            int height;
+            if ("title".equals(kind)) {
+                height = lineHeight(titlePaint, 1.28f);
+            } else if ("prediction".equals(kind)) {
+                height = lineHeight(boldPaint, 1.35f);
+            } else {
+                height = lineHeight(paint, 1.27f);
+            }
+            for (String wrapped : wrapText(raw, paint, width)) {
+                output.add(new ReceiptRenderLine(wrapped, kind, height));
+            }
+        }
+
+        return output;
+    }
+
+    private boolean isRareHeaderLine(String line) {
+        return line.startsWith("ОПЛАТА ОТКЛОНЕНА")
+                || line.startsWith("ВОЗВРАТ СУДЬБЫ")
+                || line.startsWith("ЧЕК ИЗ БУДУЩЕГО")
+                || line.startsWith("СЛУЖЕБНЫЙ ДОКУМЕНТ")
+                || line.startsWith("ДОКУМЕНТ НЕ ДЛЯ ВАС")
+                || line.startsWith("ПРИЧИНА:")
+                || line.startsWith("ПОМЕТКА:")
+                || line.startsWith("ОСНОВАНИЕ:")
+                || line.startsWith("ДОСТУП:");
+    }
+
+    private int lineHeight(Paint paint, float multiplier) {
+        return Math.max(1, Math.round(paint.getTextSize() * multiplier));
+    }
+
+    private List<String> wrapText(String text, Paint paint, int width) {
+        List<String> lines = new ArrayList<>();
+        if (paint.measureText(text) <= width) {
+            lines.add(text);
+            return lines;
+        }
+
+        StringBuilder current = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String candidate = current.length() == 0 ? word : current + " " + word;
+            if (paint.measureText(candidate) <= width) {
+                current = new StringBuilder(candidate);
+            } else {
+                if (current.length() > 0) {
+                    lines.add(current.toString());
+                }
+                current = new StringBuilder(word);
+            }
+        }
+
+        if (current.length() > 0) {
+            lines.add(current.toString());
+        }
+        return lines;
+    }
+
+    private void drawReceiptStyleDecorations(Canvas canvas, ReceiptVisualStyle visualStyle,
+                                             Path paperPath, int left, int top, int width, int height,
+                                             float unit, float labelTextSize) {
+        if (visualStyle == ReceiptVisualStyle.REGULAR) {
+            return;
+        }
+
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(2f, unit * 1.2f));
+        paint.setColor(visualStyle.borderColor);
+        canvas.drawPath(paperPath, paint);
+
+        if (visualStyle == ReceiptVisualStyle.SERVICE) {
+            paint.setStrokeWidth(Math.max(1f, unit * 0.55f));
+            paint.setColor(withAlpha(visualStyle.separatorColor, 35));
+            float step = 34f * unit;
+            for (float y = top + 42f * unit; y < top + height - 18f * unit; y += step) {
+                canvas.drawLine(left + 10f * unit, y, left + width - 10f * unit, y, paint);
+            }
+        } else if (visualStyle == ReceiptVisualStyle.FUTURE) {
+            paint.setStrokeWidth(Math.max(1f, unit * 0.8f));
+            paint.setPathEffect(new DashPathEffect(new float[]{3f * unit, 4f * unit}, 0f));
+            paint.setColor(withAlpha(visualStyle.accentColor, 115));
+            float guideX = left + width - 11f * unit;
+            canvas.drawLine(guideX, top + 30f * unit, guideX,
+                    top + height - 18f * unit, paint);
+            paint.setPathEffect(null);
+        } else if (visualStyle == ReceiptVisualStyle.REFUND) {
+            paint.setStrokeWidth(Math.max(1f, unit * 0.8f));
+            paint.setColor(withAlpha(visualStyle.accentColor, 85));
+            canvas.drawLine(left + 8f * unit, top + 32f * unit,
+                    left + 8f * unit, top + height - 18f * unit, paint);
+            canvas.drawLine(left + width - 8f * unit, top + 32f * unit,
+                    left + width - 8f * unit, top + height - 18f * unit, paint);
+        } else if (visualStyle == ReceiptVisualStyle.DECLINED) {
+            paint.setStrokeWidth(Math.max(2f, unit * 1.5f));
+            paint.setColor(withAlpha(visualStyle.accentColor, 150));
+            for (int i = 0; i < 4; i++) {
+                float x = left + (10f + i * 8f) * unit;
+                canvas.drawLine(x, top + 10f * unit, x + 6f * unit, top + 18f * unit, paint);
+            }
+        } else if (visualStyle == ReceiptVisualStyle.CLASSIFIED) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(visualStyle.inkColor);
+            for (int i = 0; i < 3; i++) {
+                float x = left + (10f + i * 15f) * unit;
+                canvas.drawRect(x, top + 11f * unit, x + 11f * unit,
+                        top + 16f * unit, paint);
+            }
+        }
+
+        Paint labelPaint = textPaint(labelTextSize, Typeface.BOLD, visualStyle.accentColor);
+        float horizontalPadding = 6f * unit;
+        float stampWidth = labelPaint.measureText(visualStyle.stampText) + horizontalPadding * 2f;
+        float stampRight = left + width - 9f * unit;
+        RectF stamp = new RectF(
+                stampRight - stampWidth,
+                top + 8f * unit,
+                stampRight,
+                top + 23f * unit
+        );
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1.5f, unit));
+        paint.setColor(visualStyle.accentColor);
+        canvas.drawRect(stamp, paint);
+        float baseline = stamp.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f;
+        drawCenteredText(canvas, visualStyle.stampText, stamp.centerX(), baseline, labelPaint);
+    }
+
+    private int receiptLineOffset(ReceiptVisualStyle visualStyle, ReceiptRenderLine line,
+                                  int index, float unit) {
+        if (visualStyle != ReceiptVisualStyle.FUTURE
+                || "title".equals(line.kind)
+                || "separator".equals(line.kind)
+                || "blank".equals(line.kind)) {
+            return 0;
+        }
+        return Math.round((index % 2 == 0 ? 1.4f : -1.4f) * unit);
+    }
+
+    private void drawReceiptLineOverlay(Canvas canvas, ReceiptVisualStyle visualStyle,
+                                        ReceiptRenderLine line, int left, int right, int y,
+                                        float unit, int seed) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (visualStyle == ReceiptVisualStyle.CLASSIFIED && line.text.startsWith("1 x ")) {
+            Random overlayRandom = new Random(seed * 31L + line.text.hashCode());
+            float width = right - left;
+            float barLeft = left + width * (0.52f + overlayRandom.nextFloat() * 0.12f);
+            float barRight = Math.min(right, barLeft + width * (0.22f + overlayRandom.nextFloat() * 0.12f));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(visualStyle.inkColor);
+            canvas.drawRect(barLeft, y + line.height * 0.28f, barRight,
+                    y + line.height * 0.76f, paint);
+        } else if (visualStyle == ReceiptVisualStyle.DECLINED
+                && line.text.startsWith("ИТОГО:")) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2f, unit * 1.2f));
+            paint.setColor(visualStyle.accentColor);
+            float strikeY = y + line.height * 0.55f;
+            canvas.drawLine(left, strikeY, right, strikeY, paint);
+        } else if (visualStyle == ReceiptVisualStyle.SERVICE
+                && "accent".equals(line.kind)) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, unit * 0.8f));
+            paint.setColor(visualStyle.accentColor);
+            float size = 4f * unit;
+            canvas.drawRect(left - 7f * unit, y + line.height * 0.35f,
+                    left - 7f * unit + size, y + line.height * 0.35f + size, paint);
+        }
+    }
+
+    private int withAlpha(int color, int alpha) {
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private int blendColors(int first, int second, float secondRatio) {
+        float ratio = Math.max(0f, Math.min(1f, secondRatio));
+        float firstRatio = 1f - ratio;
+        return Color.rgb(
+                Math.round(Color.red(first) * firstRatio + Color.red(second) * ratio),
+                Math.round(Color.green(first) * firstRatio + Color.green(second) * ratio),
+                Math.round(Color.blue(first) * firstRatio + Color.blue(second) * ratio)
+        );
+    }
+
+    private void drawReceiptLine(Canvas canvas, ReceiptRenderLine line, int left, int right, int y,
+                                 Paint bodyPaint, Paint boldPaint, Paint titlePaint, Paint accentPaint,
+                                 Paint mutedPaint, int seed, ReceiptVisualStyle visualStyle) {
+        if ("blank".equals(line.kind)) {
+            return;
+        }
+
+        if ("separator".equals(line.kind)) {
+            Paint separatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            separatorPaint.setColor(visualStyle.separatorColor);
+            separatorPaint.setStrokeWidth(3f);
+            separatorPaint.setPathEffect(new DashPathEffect(new float[]{12f, 10f}, 0f));
+            canvas.drawLine(left, y + line.height / 2f, right, y + line.height / 2f, separatorPaint);
+            return;
+        }
+
+        if ("stamp".equals(line.kind)) {
+            Paint stampPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            stampPaint.setStyle(Paint.Style.STROKE);
+            stampPaint.setStrokeWidth(4f);
+            stampPaint.setColor(visualStyle.accentColor);
+            float inset = Math.min(180f, (right - left) * 0.24f);
+            RectF rect = new RectF(left + inset, y + 6, right - inset, y + line.height - 12);
+            canvas.drawRoundRect(rect, 10, 10, stampPaint);
+            Paint stampText = textPaint(Math.max(18f, line.height * 0.39f), Typeface.BOLD,
+                    visualStyle.accentColor);
+            drawCenteredText(canvas, line.text.toUpperCase(Locale.ROOT), (left + right) / 2f,
+                    y + (line.height - stampText.descent() - stampText.ascent()) / 2f, stampText);
+            return;
+        }
+
+        Paint paint = bodyPaint;
+        if ("bold".equals(line.kind) || "prediction".equals(line.kind)) {
+            paint = boldPaint;
+        } else if ("title".equals(line.kind)) {
+            paint = titlePaint;
+        } else if ("accent".equals(line.kind)) {
+            paint = accentPaint;
+        }
+
+        float baseline = y + (line.height - paint.descent() - paint.ascent()) / 2f;
+        if ("title".equals(line.kind)) {
+            drawCenteredText(canvas, line.text, (left + right) / 2f, baseline, paint);
+        } else {
+            canvas.drawText(line.text, left, baseline, paint);
+        }
+    }
+
+    private Paint textPaint(float textSize, int style, int color) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        paint.setColor(color);
+        paint.setTextSize(textSize);
+        paint.setTypeface(Typeface.create(Typeface.MONOSPACE, style));
+        return paint;
+    }
+
+    private void drawCenteredText(Canvas canvas, String text, float centerX, float baseline, Paint paint) {
+        canvas.drawText(text, centerX - paint.measureText(text) / 2f, baseline, paint);
+    }
+
+    private Path receiptPaperPath(int left, int top, int width, int height, int seed) {
+        Random pathRandom = new Random(seed);
+        int right = left + width;
+        int bottom = top + height;
+        Path path = new Path();
+        path.moveTo(left, top + 12 + pathRandom.nextInt(12));
+        for (int x = left + 28; x < right; x += 28) {
+            path.lineTo(x, top + 8 + pathRandom.nextInt(18));
+        }
+        path.lineTo(right, top + 14);
+        path.lineTo(right, bottom - 14);
+        for (int x = right - 28; x > left; x -= 28) {
+            path.lineTo(x, bottom - 8 - pathRandom.nextInt(18));
+        }
+        path.lineTo(left, bottom - 14);
+        path.close();
+        return path;
+    }
+
+    private void drawBackgroundGrain(Canvas canvas, int width, int height, int seed) {
+        Random grain = new Random(seed * 31L);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        for (int i = 0; i < 700; i++) {
+            int alpha = 10 + grain.nextInt(22);
+            paint.setColor(Color.argb(alpha, 255, 248, 232));
+            canvas.drawCircle(grain.nextInt(width), grain.nextInt(height), 1 + grain.nextInt(3), paint);
+        }
+    }
+
+    private void drawPaperGrain(Canvas canvas, int left, int top, int width, int height, int seed) {
+        Random grain = new Random(seed * 17L);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        for (int i = 0; i < 950; i++) {
+            int alpha = 8 + grain.nextInt(20);
+            paint.setColor(Color.argb(alpha, 46, 38, 28));
+            canvas.drawPoint(left + grain.nextInt(width), top + grain.nextInt(height), paint);
+        }
+
+        paint.setColor(Color.argb(26, 255, 255, 255));
+        paint.setStrokeWidth(2f);
+        for (int y = top + 36; y < top + height; y += 72) {
+            canvas.drawLine(left + 18, y, left + width - 18, y, paint);
+        }
+    }
+
+    private String blankReceipt() {
+        return "ООО \"Случайность и Партнеры\"\n"
+                + "КАССА ОТКРЫТА\n\n"
+                + "ЧЕК ДНЯ: не пробит\n"
+                + "ИТОГО: ожидает странностей\n\n"
+                + "ПРЕДСКАЗАНИЕ:\n"
+                + "нажми кнопку, и бумага сама все расскажет";
+    }
+
+    private void updateButtons() {
+        boolean enabled = !isPrinting;
+        boolean dailyDone = isDailyDone();
+        boolean hasReceipt = !currentReceipt.isEmpty();
+
+        dailyButton.setVisibility(hasReceipt ? View.GONE : View.VISIBLE);
+        receiptActions.setVisibility(hasReceipt ? View.VISIBLE : View.GONE);
+        dailyButton.setEnabled(enabled && !dailyDone);
+        dailyButton.setText(dailyDone ? "Чек дня уже пробит" : "Пробить чек дня");
+        extraButton.setEnabled(enabled && hasReceipt);
+        historyButton.setEnabled(enabled);
+        settingsButton.setEnabled(enabled);
+        shareButton.setEnabled(enabled && hasReceipt);
+        cancelButton.setEnabled(enabled && hasReceipt);
+        dailyButton.setAlpha(dailyButton.isEnabled() ? 1f : 0.55f);
+        extraButton.setAlpha(extraButton.isEnabled() ? 1f : 0.55f);
+        shareButton.setAlpha(shareButton.isEnabled() ? 1f : 0.55f);
+        cancelButton.setAlpha(cancelButton.isEnabled() ? 1f : 0.55f);
+        historyButton.setAlpha(historyButton.isEnabled() ? 1f : 0.55f);
+        settingsButton.setAlpha(settingsButton.isEnabled() ? 1f : 0.55f);
+    }
+
+    private boolean isDailyDone() {
+        return todayKey().equals(prefs.getString(KEY_LAST_DAY, ""));
+    }
+
+    private String todayKey() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
+    }
+
+    private String pick(String[] values) {
+        if (values.length == 0) {
+            return "Почти план";
+        }
+        return values[random.nextInt(values.length)];
+    }
+
+    private String pickWeighted(ToneBuckets buckets, ToneWeights weights) {
+        return pickWeightedText(buckets, weights).text;
+    }
+
+    private PickedText pickWeightedText(ToneBuckets buckets, ToneWeights weights) {
+        Tone tone = pickTone(buckets, weights);
+        return new PickedText(pick(bucketForTone(buckets, tone)), tone);
+    }
+
+    private Tone pickTone(ToneBuckets buckets, ToneWeights weights) {
+        int positive = buckets.positive.length > 0 ? Math.max(0, weights.positive) : 0;
+        int neutral = buckets.neutral.length > 0 ? Math.max(0, weights.neutral) : 0;
+        int negative = buckets.negative.length > 0 ? Math.max(0, weights.negative) : 0;
+        int total = positive + neutral + negative;
+
+        if (total <= 0) {
+            if (buckets.neutral.length > 0) {
+                return Tone.NEUTRAL;
+            }
+            if (buckets.positive.length > 0) {
+                return Tone.POSITIVE;
+            }
+            return Tone.NEGATIVE;
+        }
+
+        int ticket = random.nextInt(total);
+        if (ticket < positive) {
+            return Tone.POSITIVE;
+        }
+        ticket -= positive;
+        if (ticket < neutral) {
+            return Tone.NEUTRAL;
+        }
+        return Tone.NEGATIVE;
+    }
+
+    private String[] bucketForTone(ToneBuckets buckets, Tone tone) {
+        if (tone == Tone.POSITIVE) {
+            return buckets.positive;
+        }
+        if (tone == Tone.NEGATIVE) {
+            return buckets.negative;
+        }
+        return buckets.neutral;
+    }
+
+    private String toneKey(String prefix, Tone tone) {
+        return prefix + tone.key;
+    }
+
+    private String themeScoreKey(String themeKey) {
+        return KEY_THEME_SCORE_PREFIX + themeKey;
+    }
+
+    private String recentRarePredictionKey(RareReceiptType type) {
+        return KEY_RECENT_RARE_PREDICTIONS_PREFIX + type.name().toLowerCase(Locale.ROOT);
+    }
+
+    private String shorten(String value, int max) {
+        if (value.length() <= max) {
+            return value;
+        }
+        return value.substring(0, Math.max(0, max - 1)) + ".";
+    }
+
+    private Button makeButton(String text, int background, int textColor) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setTextColor(textColor);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(12), 0, dp(12), 0);
+        button.setBackground(rounded(background, 7));
+        button.setStateListAnimator(null);
+        return button;
+    }
+
+    private ImageButton makeIconButton(int icon, String description, int background, int iconColor) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(icon);
+        button.setImageTintList(ColorStateList.valueOf(iconColor));
+        button.setContentDescription(description);
+        button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        button.setBackground(rounded(background, 7));
+        button.setStateListAnimator(null);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            button.setTooltipText(description);
+        }
+        return button;
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        return drawable;
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp, int strokeColor, int strokeDp) {
+        GradientDrawable drawable = rounded(color, radiusDp);
+        drawable.setStroke(dp(strokeDp), strokeColor);
+        return drawable;
+    }
+
+    private StateListDrawable terminalKey(int normalColor, int pressedColor, int strokeColor) {
+        StateListDrawable drawable = new StateListDrawable();
+        drawable.addState(
+                new int[]{android.R.attr.state_pressed},
+                rounded(pressedColor, 4, Color.rgb(34, 33, 30), 2)
+        );
+        drawable.addState(
+                new int[0],
+                rounded(normalColor, 4, strokeColor, 1)
+        );
+        return drawable;
+    }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+    }
+
+    private LinearLayout.LayoutParams fullButtonParams() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(50)
+        );
+    }
+
+    private LinearLayout.LayoutParams terminalButtonParams(int leftMargin, int rightMargin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1f
+        );
+        params.setMargins(leftMargin, 0, rightMargin, 0);
+        return params;
+    }
+
+    private LinearLayout.LayoutParams rowButtonParams(int leftMargin, int rightMargin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0,
+                dp(48),
+                1f
+        );
+        params.setMargins(leftMargin, 0, rightMargin, 0);
+        return params;
+    }
+
+    private int dp(int value) {
+        float density = getResources().getDisplayMetrics().density;
+        return Math.round(value * density);
+    }
+
+    private float sp(float value) {
+        return value * getResources().getDisplayMetrics().scaledDensity;
+    }
+
+    private static class ReceiptContent {
+        final String[] shops;
+        final String[] cashiers;
+        final ToneBuckets items;
+        final String[] moods;
+        final ToneBuckets predictions;
+        final ContentTheme[] themes;
+        final String[] rareNotes;
+        final String[] paymentDeclinedPredictions;
+        final String[] fateRefundPredictions;
+        final String[] futurePredictions;
+        final String[] serviceDocumentPredictions;
+        final String[] classifiedPredictions;
+
+        private ReceiptContent(String[] shops, String[] cashiers, ToneBuckets items, String[] moods,
+                               ToneBuckets predictions, ContentTheme[] themes, String[] rareNotes,
+                               String[] paymentDeclinedPredictions,
+                               String[] fateRefundPredictions,
+                               String[] futurePredictions,
+                               String[] serviceDocumentPredictions,
+                               String[] classifiedPredictions) {
+            this.shops = shops;
+            this.cashiers = cashiers;
+            this.items = items;
+            this.moods = moods;
+            this.predictions = predictions;
+            this.themes = themes;
+            this.rareNotes = rareNotes;
+            this.paymentDeclinedPredictions = paymentDeclinedPredictions;
+            this.fateRefundPredictions = fateRefundPredictions;
+            this.futurePredictions = futurePredictions;
+            this.serviceDocumentPredictions = serviceDocumentPredictions;
+            this.classifiedPredictions = classifiedPredictions;
+        }
+
+        static ReceiptContent load(Activity activity) {
+            return new ReceiptContent(
+                    readStringArray(activity, "shops.json", DEFAULT_SHOPS),
+                    readStringArray(activity, "cashiers.json", DEFAULT_CASHIERS),
+                    readToneBuckets(activity, "items_by_tone.json", DEFAULT_ITEMS),
+                    readStringArray(activity, "moods.json", DEFAULT_MOODS),
+                    readToneBuckets(activity, "predictions_by_tone.json", DEFAULT_PREDICTIONS),
+                    readThemes(activity, "themes.json"),
+                    readStringArray(activity, "rare_notes.json", DEFAULT_RARE_NOTES),
+                    readStringArray(activity, "rare_payment_declined_predictions.json",
+                            DEFAULT_PAYMENT_DECLINED_PREDICTIONS),
+                    readStringArray(activity, "rare_fate_refund_predictions.json",
+                            DEFAULT_FATE_REFUND_PREDICTIONS),
+                    readStringArray(activity, "rare_future_predictions.json", FUTURE_WARNINGS),
+                    readStringArray(activity, "rare_service_document_predictions.json",
+                            DEFAULT_SERVICE_DOCUMENT_PREDICTIONS),
+                    readStringArray(activity, "rare_classified_predictions.json", CLASSIFIED_PREDICTIONS)
+            );
+        }
+
+        int totalItemCount() {
+            int total = items.totalCount();
+            for (ContentTheme theme : themes) {
+                total += theme.items.totalCount();
+            }
+            return total;
+        }
+
+        Tone toneOfPrediction(String value) {
+            Tone tone = predictions.toneOf(value);
+            if (tone != null) {
+                return tone;
+            }
+            for (ContentTheme theme : themes) {
+                tone = theme.predictions.toneOf(value);
+                if (tone != null) {
+                    return tone;
+                }
+            }
+            return null;
+        }
+
+        String matchItemName(String value) {
+            String target = cleanDisplayItemName(value);
+            String matched = items.matchingValue(target);
+            if (!matched.isEmpty()) {
+                return matched;
+            }
+            for (ContentTheme theme : themes) {
+                matched = theme.items.matchingValue(target);
+                if (!matched.isEmpty()) {
+                    return matched;
+                }
+            }
+            return target;
+        }
+
+        ContentTheme themeOfItem(String value) {
+            for (ContentTheme theme : themes) {
+                if (theme.matchesItem(value)) {
+                    return theme;
+                }
+            }
+            return null;
+        }
+
+        private String cleanDisplayItemName(String value) {
+            String target = value.trim();
+            if (target.startsWith("Скидка: ")) {
+                return target.substring("Скидка: ".length()).trim();
+            }
+            return target;
+        }
+
+        private static ToneBuckets readToneBuckets(Activity activity, String fileName, String[] fallback) {
+            try (InputStream input = activity.getAssets().open("content/" + fileName)) {
+                ToneBuckets buckets = readToneBuckets(new JSONObject(readAll(input)));
+                if (buckets.totalCount() == 0) {
+                    return ToneBuckets.neutral(fallback);
+                }
+                return buckets;
+            } catch (IOException | JSONException e) {
+                return ToneBuckets.neutral(fallback);
+            }
+        }
+
+        private static ContentTheme[] readThemes(Activity activity, String fileName) {
+            try (InputStream input = activity.getAssets().open("content/" + fileName)) {
+                JSONObject object = new JSONObject(readAll(input));
+                JSONArray array = object.optJSONArray("themes");
+                if (array == null) {
+                    return new ContentTheme[0];
+                }
+
+                List<ContentTheme> themes = new ArrayList<>();
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject themeObject = array.optJSONObject(i);
+                    if (themeObject == null) {
+                        continue;
+                    }
+
+                    String key = themeObject.optString("key", "").trim();
+                    if (key.isEmpty()) {
+                        continue;
+                    }
+
+                    ToneBuckets items = readToneBuckets(themeObject.optJSONObject("items"));
+                    ToneBuckets predictions = readToneBuckets(themeObject.optJSONObject("predictions"));
+                    if (items.totalCount() == 0 && predictions.totalCount() == 0) {
+                        continue;
+                    }
+
+                    themes.add(new ContentTheme(key, items, predictions));
+                }
+                return themes.toArray(new ContentTheme[0]);
+            } catch (IOException | JSONException e) {
+                return new ContentTheme[0];
+            }
+        }
+
+        private static ToneBuckets readToneBuckets(JSONObject object) {
+            if (object == null) {
+                return ToneBuckets.empty();
+            }
+            return new ToneBuckets(
+                    readStringArray(object.optJSONArray("positive")),
+                    readStringArray(object.optJSONArray("neutral")),
+                    readStringArray(object.optJSONArray("negative"))
+            );
+        }
+
+        private static String[] readStringArray(Activity activity, String fileName, String[] fallback) {
+            try (InputStream input = activity.getAssets().open("content/" + fileName)) {
+                String[] values = readStringArray(new JSONArray(readAll(input)));
+                return values.length == 0 ? fallback : values;
+            } catch (IOException | JSONException e) {
+                return fallback;
+            }
+        }
+
+        private static String[] readStringArray(JSONArray array) {
+            if (array == null) {
+                return new String[0];
+            }
+
+            List<String> values = new ArrayList<>();
+            for (int i = 0; i < array.length(); i++) {
+                String value = array.optString(i, "").trim();
+                if (!value.isEmpty()) {
+                    values.add(value);
+                }
+            }
+            return values.toArray(new String[0]);
+        }
+
+        private static String readAll(InputStream input) throws IOException {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+            }
+            return output.toString("UTF-8");
+        }
+    }
+
+    private static class ToneBuckets {
+        final String[] positive;
+        final String[] neutral;
+        final String[] negative;
+
+        ToneBuckets(String[] positive, String[] neutral, String[] negative) {
+            this.positive = positive;
+            this.neutral = neutral;
+            this.negative = negative;
+        }
+
+        static ToneBuckets empty() {
+            return new ToneBuckets(new String[0], new String[0], new String[0]);
+        }
+
+        static ToneBuckets neutral(String[] values) {
+            return new ToneBuckets(new String[0], values, new String[0]);
+        }
+
+        int totalCount() {
+            return positive.length + neutral.length + negative.length;
+        }
+
+        List<String> all() {
+            List<String> values = new ArrayList<>();
+            Collections.addAll(values, positive);
+            Collections.addAll(values, neutral);
+            Collections.addAll(values, negative);
+            return values;
+        }
+
+        Tone toneOf(String value) {
+            String target = value.trim();
+            if (!matchingValue(positive, target).isEmpty()) {
+                return Tone.POSITIVE;
+            }
+            if (!matchingValue(neutral, target).isEmpty()) {
+                return Tone.NEUTRAL;
+            }
+            if (!matchingValue(negative, target).isEmpty()) {
+                return Tone.NEGATIVE;
+            }
+            return null;
+        }
+
+        String matchingValue(String target) {
+            String matched = matchingValue(positive, target);
+            if (!matched.isEmpty()) {
+                return matched;
+            }
+            matched = matchingValue(neutral, target);
+            if (!matched.isEmpty()) {
+                return matched;
+            }
+            return matchingValue(negative, target);
+        }
+
+        private String matchingValue(String[] values, String target) {
+            for (String value : values) {
+                if (matchesValue(value, target)) {
+                    return value;
+                }
+            }
+            return "";
+        }
+
+        static boolean matchesValue(String value, String target) {
+            String cleanTarget = target.trim();
+            if (value.equals(cleanTarget)) {
+                return true;
+            }
+            if (!cleanTarget.endsWith(".")) {
+                return false;
+            }
+
+            String prefix = cleanTarget.substring(0, cleanTarget.length() - 1);
+            return prefix.length() >= 8 && value.startsWith(prefix);
+        }
+    }
+
+    private static class ContentTheme {
+        final String key;
+        final ToneBuckets items;
+        final ToneBuckets predictions;
+
+        ContentTheme(String key, ToneBuckets items, ToneBuckets predictions) {
+            this.key = key;
+            this.items = items;
+            this.predictions = predictions;
+        }
+
+        boolean matchesItem(String value) {
+            return !items.matchingValue(value).isEmpty();
+        }
+
+        boolean matchesPrediction(String value) {
+            return !predictions.matchingValue(value).isEmpty();
+        }
+    }
+
+    private static class ToneWeights {
+        final int positive;
+        final int neutral;
+        final int negative;
+
+        ToneWeights(int positive, int neutral, int negative) {
+            this.positive = positive;
+            this.neutral = neutral;
+            this.negative = negative;
+        }
+    }
+
+    private static class PickedText {
+        final String text;
+        final Tone tone;
+
+        PickedText(String text, Tone tone) {
+            this.text = text;
+            this.tone = tone;
+        }
+    }
+
+    private static class ReceiptItem {
+        final String displayName;
+        final String canonicalName;
+
+        ReceiptItem(String displayName, String canonicalName) {
+            this.displayName = displayName;
+            this.canonicalName = canonicalName;
+        }
+    }
+
+    private static class UpsellOffer {
+        final String displayName;
+        final String canonicalName;
+        final ContentTheme theme;
+        final int discountPercent;
+
+        UpsellOffer(String displayName, String canonicalName, ContentTheme theme,
+                    int discountPercent) {
+            this.displayName = displayName;
+            this.canonicalName = canonicalName;
+            this.theme = theme;
+            this.discountPercent = discountPercent;
+        }
+    }
+
+    private static class HistoryReceipt {
+        final String rawReceipt;
+        final String number;
+        final String date;
+        final String shop;
+        final String type;
+        final String prediction;
+        final boolean rare;
+
+        private HistoryReceipt(String rawReceipt, String number, String date, String shop,
+                               String type, String prediction, boolean rare) {
+            this.rawReceipt = rawReceipt;
+            this.number = number;
+            this.date = date;
+            this.shop = shop;
+            this.type = type;
+            this.prediction = prediction;
+            this.rare = rare;
+        }
+
+        static HistoryReceipt from(String receipt, int index) {
+            String[] lines = receipt.split("\n");
+            String number = "ЧЕК " + (index + 1);
+            String date = "";
+            String shop = lines.length > 1 && !lines[1].trim().isEmpty()
+                    ? lines[1].trim()
+                    : "Архивный чек";
+            StringBuilder prediction = new StringBuilder();
+            boolean collectPrediction = false;
+            boolean rare = false;
+
+            for (String line : lines) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith("ЧЕК N")) {
+                    number = trimmed;
+                } else if (trimmed.startsWith("Дата:")) {
+                    date = trimmed.replace("Дата:", "").trim();
+                } else if (trimmed.startsWith("***")
+                        || trimmed.startsWith("ОПЛАТА ОТКЛОНЕНА")
+                        || trimmed.startsWith("ВОЗВРАТ СУДЬБЫ")
+                        || trimmed.startsWith("ЧЕК ИЗ БУДУЩЕГО")
+                        || trimmed.startsWith("СЛУЖЕБНЫЙ ДОКУМЕНТ")
+                        || trimmed.startsWith("ДОКУМЕНТ НЕ ДЛЯ ВАС")) {
+                    rare = true;
+                }
+
+                if (collectPrediction) {
+                    if (trimmed.isEmpty()
+                            || trimmed.startsWith("Спасибо")
+                            || trimmed.startsWith("QR:")) {
+                        collectPrediction = false;
+                    } else {
+                        if (prediction.length() > 0) {
+                            prediction.append(' ');
+                        }
+                        prediction.append(trimmed);
+                    }
+                }
+
+                if (trimmed.startsWith("ПРЕДСКАЗАНИЕ:")) {
+                    collectPrediction = true;
+                }
+            }
+
+            String type;
+            if (number.contains("/ ОТКЛОНЕНО")) {
+                type = "ОТКЛОНЕНО";
+                rare = true;
+            } else if (number.contains("/ ВОЗВРАТ")) {
+                type = "ВОЗВРАТ";
+                rare = true;
+            } else if (number.contains("/ БУДУЩЕЕ")) {
+                type = "БУДУЩЕЕ";
+                rare = true;
+            } else if (number.contains("/ АКТ")) {
+                type = "АКТ";
+                rare = true;
+            } else if (number.contains("/ НЕ ДЛЯ ВАС")) {
+                type = "СКРЫТО";
+                rare = true;
+            } else if (rare) {
+                type = "РЕДКИЙ";
+            } else if (number.contains("/ ДЕНЬ")) {
+                type = "ДЕНЬ";
+            } else if (number.contains("/ БОНУС")) {
+                type = "БОНУС";
+            } else {
+                type = "ЧЕК";
+            }
+
+            String preview = prediction.length() == 0
+                    ? "Предсказание спряталось в складках чека."
+                    : shortenPreview(prediction.toString(), 118);
+            return new HistoryReceipt(receipt, number, date, shop, type, preview, rare);
+        }
+
+        private static String shortenPreview(String value, int max) {
+            if (value.length() <= max) {
+                return value;
+            }
+            return value.substring(0, Math.max(0, max - 1)).trim() + ".";
+        }
+    }
+
+    private class ReceiptCanvasView extends View {
+        private String receipt = "";
+        private ReceiptVisualStyle visualStyle = ReceiptVisualStyle.REGULAR;
+        private List<ReceiptRenderLine> lines = Collections.emptyList();
+        private List<UpsellOffer> offers = Collections.emptyList();
+        private final List<String> acceptedOfferNames = new ArrayList<>();
+        private final List<ReceiptItem> canceledItems = new ArrayList<>();
+        private final List<RectF> offerHitRects = new ArrayList<>();
+        private int lastContentWidth = -1;
+        private int contentHeight = 0;
+        private int visualSeed = 5713;
+        private boolean receiptExtrasEnabled = false;
+        private final int touchSlop;
+        private float touchDownX;
+        private float touchDownY;
+        private int touchedTarget = Integer.MIN_VALUE;
+
+        private final Paint bodyPaint = textPaint(sp(13.5f), Typeface.NORMAL, COLOR_INK);
+        private final Paint boldPaint = textPaint(sp(14), Typeface.BOLD, COLOR_INK);
+        private final Paint titlePaint = textPaint(sp(15), Typeface.BOLD, COLOR_INK);
+        private final Paint accentPaint = textPaint(sp(14), Typeface.BOLD, COLOR_RED);
+        private final Paint mutedPaint = textPaint(sp(11), Typeface.NORMAL, Color.rgb(95, 88, 75));
+        private final Paint marketTitlePaint = textPaint(sp(12), Typeface.BOLD, COLOR_INK);
+        private final Paint marketBodyPaint = textPaint(sp(12), Typeface.BOLD, COLOR_INK);
+        private final Paint marketMetaPaint = textPaint(
+                sp(10), Typeface.NORMAL, Color.rgb(95, 88, 75));
+        private final Paint marketAccentPaint = textPaint(sp(11), Typeface.BOLD, COLOR_RED);
+        private final Paint marketWhitePaint = textPaint(sp(10), Typeface.BOLD, Color.WHITE);
+        private final Paint drawingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ReceiptCanvasView() {
+            super(MainActivity.this);
+            setWillNotDraw(false);
+            setClickable(true);
+            touchSlop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+        }
+
+        void setReceipt(String value) {
+            boolean wasEmpty = receipt.isEmpty();
+            receipt = value == null ? "" : value;
+            visualStyle = visualStyleFor(receipt);
+            applyVisualStyle();
+            if (receipt.isEmpty()) {
+                visualSeed = 5713;
+            } else if (wasEmpty) {
+                visualSeed = receipt.hashCode();
+            }
+            lastContentWidth = -1;
+            requestLayout();
+            invalidate();
+        }
+
+        private void applyVisualStyle() {
+            bodyPaint.setColor(visualStyle.inkColor);
+            boldPaint.setColor(visualStyle.inkColor);
+            titlePaint.setColor(visualStyle.inkColor);
+            accentPaint.setColor(visualStyle.accentColor);
+            mutedPaint.setColor(visualStyle.mutedColor);
+            marketTitlePaint.setColor(visualStyle.inkColor);
+            marketBodyPaint.setColor(visualStyle.inkColor);
+            marketMetaPaint.setColor(visualStyle.mutedColor);
+            marketAccentPaint.setColor(visualStyle.accentColor);
+        }
+
+        void resetReceiptInteractions() {
+            offers = Collections.emptyList();
+            acceptedOfferNames.clear();
+            canceledItems.clear();
+            receiptExtrasEnabled = false;
+            offerHitRects.clear();
+            requestLayout();
+            invalidate();
+        }
+
+        void setReceiptExtras(List<UpsellOffer> values, boolean enabled) {
+            offers = values == null ? Collections.emptyList() : new ArrayList<>(values);
+            receiptExtrasEnabled = enabled;
+            requestLayout();
+            invalidate();
+        }
+
+        void markOfferAccepted(String canonicalName) {
+            if (!acceptedOfferNames.contains(canonicalName)) {
+                acceptedOfferNames.add(canonicalName);
+                invalidate();
+            }
+        }
+
+        void markCanceled(ReceiptItem item) {
+            for (ReceiptItem canceled : canceledItems) {
+                if (canceled.displayName.equals(item.displayName)) {
+                    return;
+                }
+            }
+            canceledItems.add(item);
+            requestLayout();
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = MeasureSpec.getSize(widthMeasureSpec);
+            if (width <= 0) {
+                width = dp(320);
+            }
+
+            ensureLayout(contentWidthFor(width));
+            setMeasuredDimension(width, totalHeightFor(width));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+
+            int width = getWidth();
+            int height = getHeight();
+            int outerMargin = screenOuterMargin();
+            int paperLeft = outerMargin;
+            int paperTop = outerMargin;
+            int paperWidth = Math.max(dp(220), width - outerMargin * 2);
+            int paperHeight = height - outerMargin * 2 - dp(8);
+            int contentWidth = contentWidthFor(width);
+            ensureLayout(contentWidth);
+
+            drawingPaint.setStyle(Paint.Style.FILL);
+            drawingPaint.setPathEffect(null);
+            drawingPaint.setColor(COLOR_BG);
+            canvas.drawRect(0, 0, width, height, drawingPaint);
+            drawBackgroundGrain(canvas, width, height, visualSeed);
+
+            Path paperPath = receiptPaperPath(paperLeft, paperTop, paperWidth, paperHeight, visualSeed);
+            drawingPaint.setColor(Color.argb(70, 0, 0, 0));
+            canvas.save();
+            canvas.translate(0, dp(4));
+            canvas.drawPath(paperPath, drawingPaint);
+            canvas.restore();
+
+            drawingPaint.setColor(visualStyle.paperColor);
+            canvas.drawPath(paperPath, drawingPaint);
+            drawPaperGrain(canvas, paperLeft, paperTop, paperWidth, paperHeight, visualSeed);
+            drawReceiptStyleDecorations(canvas, visualStyle, paperPath, paperLeft, paperTop,
+                    paperWidth, paperHeight, getResources().getDisplayMetrics().density, sp(8));
+
+            int y = paperTop + screenTopTear() + screenPaperPadding();
+            int textLeft = paperLeft + screenPaperPadding();
+            int textRight = textLeft + contentWidth;
+            offerHitRects.clear();
+            for (int i = 0; i < lines.size(); i++) {
+                ReceiptRenderLine line = lines.get(i);
+                int lineOffset = receiptLineOffset(
+                        visualStyle,
+                        line,
+                        i,
+                        getResources().getDisplayMetrics().density
+                );
+                drawReceiptLine(canvas, line, textLeft + lineOffset, textRight + lineOffset, y,
+                        bodyPaint, boldPaint, titlePaint, accentPaint, mutedPaint,
+                        visualSeed, visualStyle);
+                drawReceiptLineOverlay(canvas, visualStyle, line, textLeft, textRight, y,
+                        getResources().getDisplayMetrics().density, visualSeed);
+                if (isCanceledReceiptLine(line.text)) {
+                    drawingPaint.setStyle(Paint.Style.STROKE);
+                    drawingPaint.setStrokeWidth(dp(2));
+                    drawingPaint.setColor(visualStyle.accentColor);
+                    float strikeY = y + line.height * 0.56f;
+                    canvas.drawLine(textLeft, strikeY, textRight, strikeY, drawingPaint);
+                }
+                y += line.height;
+            }
+
+            if (receiptExtrasEnabled) {
+                drawReceiptExtras(canvas, textLeft, textRight, y);
+            }
+        }
+
+        private void ensureLayout(int contentWidth) {
+            if (contentWidth == lastContentWidth) {
+                return;
+            }
+
+            lines = layoutReceiptLines(receipt, bodyPaint, boldPaint, titlePaint, accentPaint, contentWidth);
+            contentHeight = 0;
+            for (ReceiptRenderLine line : lines) {
+                contentHeight += line.height;
+            }
+            lastContentWidth = contentWidth;
+        }
+
+        private int totalHeightFor(int width) {
+            return screenOuterMargin() * 2
+                    + screenTopTear()
+                    + screenPaperPadding()
+                    + contentHeight
+                    + receiptExtrasHeight()
+                    + screenPaperPadding()
+                    + screenBottomTear()
+                    + dp(8);
+        }
+
+        private int receiptExtrasHeight() {
+            if (!receiptExtrasEnabled) {
+                return 0;
+            }
+            int visibleOfferCount = Math.min(2, offers.size());
+            return dp(76 + visibleOfferCount * 76 + canceledItems.size() * 22);
+        }
+
+        private void drawReceiptExtras(Canvas canvas, int left, int right, int startY) {
+            int y = startY + dp(8);
+
+            drawingPaint.setStyle(Paint.Style.STROKE);
+            drawingPaint.setStrokeWidth(dp(1));
+            drawingPaint.setColor(visualStyle.separatorColor);
+            drawingPaint.setPathEffect(new DashPathEffect(new float[]{dp(6), dp(5)}, 0f));
+            canvas.drawLine(left, y, right, y, drawingPaint);
+            drawingPaint.setPathEffect(null);
+            y += dp(20);
+
+            drawTextInRow(canvas, "С ЭТИМ ЧЕКОМ ТАКЖЕ БЕРУТ", left, y, dp(20), marketTitlePaint);
+            y += dp(20);
+            String subtitle = offers.isEmpty()
+                    ? "касса сегодня почти не настаивает"
+                    : "рекомендации кассы · осталось подозрительно мало";
+            drawTextInRow(canvas, ellipsizeText(subtitle, marketMetaPaint, right - left),
+                    left, y, dp(24), marketMetaPaint);
+            y += dp(24);
+
+            for (ReceiptItem canceled : canceledItems) {
+                String notice = "СТОРНО: " + canceled.displayName;
+                drawTextInRow(canvas, ellipsizeText(notice, marketAccentPaint, right - left),
+                        left, y, dp(22), marketAccentPaint);
+                y += dp(22);
+            }
+
+            int visibleOfferCount = Math.min(2, offers.size());
+            for (int i = 0; i < visibleOfferCount; i++) {
+                UpsellOffer offer = offers.get(i);
+                RectF row = new RectF(left, y, right, y + dp(70));
+                drawMarketplaceOffer(canvas, offer, row);
+                offerHitRects.add(new RectF(row));
+                y += dp(76);
+            }
+        }
+
+        private void drawMarketplaceOffer(Canvas canvas, UpsellOffer offer, RectF row) {
+            int offerLeft = Math.round(row.left);
+            int offerRight = Math.round(row.right);
+            int offerTop = Math.round(row.top);
+            drawingPaint.setStyle(Paint.Style.FILL);
+            drawingPaint.setColor(blendColors(visualStyle.paperColor, Color.WHITE, 0.35f));
+            canvas.drawRect(row, drawingPaint);
+            drawingPaint.setStyle(Paint.Style.STROKE);
+            drawingPaint.setStrokeWidth(dp(1));
+            drawingPaint.setColor(visualStyle.separatorColor);
+            canvas.drawRect(row, drawingPaint);
+
+            boolean accepted = acceptedOfferNames.contains(offer.canonicalName);
+            String topLabel = offer.discountPercent > 0
+                    ? "-" + offer.discountPercent + "%"
+                    : "ВАМ";
+            int badgeWidth = offer.discountPercent > 0 ? dp(42) : dp(34);
+            RectF badge = new RectF(
+                    offerLeft + dp(6),
+                    offerTop + dp(6),
+                    offerLeft + dp(6) + badgeWidth,
+                    offerTop + dp(23)
+            );
+            if (offer.discountPercent > 0) {
+                drawingPaint.setStyle(Paint.Style.FILL);
+                drawingPaint.setColor(visualStyle.accentColor);
+                canvas.drawRect(badge, drawingPaint);
+            } else {
+                drawingPaint.setStyle(Paint.Style.STROKE);
+                drawingPaint.setStrokeWidth(dp(1));
+                drawingPaint.setColor(visualStyle.accentColor);
+                canvas.drawRect(badge, drawingPaint);
+            }
+            Paint badgePaint = offer.discountPercent > 0 ? marketWhitePaint : marketAccentPaint;
+            drawCenteredText(canvas, topLabel, badge.centerX(),
+                    badge.centerY() - (badgePaint.ascent() + badgePaint.descent()) / 2f,
+                    badgePaint);
+
+            String action = accepted ? "В ЧЕКЕ" : "+ ВЗЯТЬ";
+            float actionX = offerRight - dp(6) - marketAccentPaint.measureText(action);
+            drawTextInRow(canvas, action, Math.round(actionX), offerTop + dp(4), dp(21),
+                    marketAccentPaint);
+
+            String meta = accepted ? "0.00 · добавлено" : "0.00 · мало";
+            int metaLeft = Math.round(badge.right) + dp(7);
+            int metaWidth = Math.max(dp(40), Math.round(actionX) - metaLeft - dp(6));
+            drawTextInRow(canvas,
+                    ellipsizeText(meta, marketMetaPaint, metaWidth),
+                    metaLeft,
+                    offerTop + dp(4),
+                    dp(21),
+                    marketMetaPaint);
+
+            int nameLeft = offerLeft + dp(7);
+            int nameWidth = offerRight - nameLeft - dp(7);
+            List<String> nameLines = wrapText(offer.displayName, marketBodyPaint, nameWidth);
+            String firstLine = nameLines.isEmpty() ? offer.displayName : nameLines.get(0);
+            drawTextInRow(canvas, firstLine, nameLeft, offerTop + dp(27), dp(18), marketBodyPaint);
+            if (nameLines.size() > 1) {
+                StringBuilder remainder = new StringBuilder();
+                for (int i = 1; i < nameLines.size(); i++) {
+                    if (remainder.length() > 0) {
+                        remainder.append(' ');
+                    }
+                    remainder.append(nameLines.get(i));
+                }
+                drawTextInRow(canvas,
+                        ellipsizeText(remainder.toString(), marketBodyPaint, nameWidth),
+                        nameLeft,
+                        offerTop + dp(45),
+                        dp(18),
+                        marketBodyPaint);
+            }
+        }
+
+        private void drawTextInRow(Canvas canvas, String text, int left, int top,
+                                   int height, Paint paint) {
+            float baseline = top + (height - paint.descent() - paint.ascent()) / 2f;
+            canvas.drawText(text, left, baseline, paint);
+        }
+
+        private String ellipsizeText(String value, Paint paint, float maxWidth) {
+            if (paint.measureText(value) <= maxWidth) {
+                return value;
+            }
+            String suffix = ".";
+            int end = value.length();
+            while (end > 0 && paint.measureText(value.substring(0, end) + suffix) > maxWidth) {
+                end--;
+            }
+            return value.substring(0, end).trim() + suffix;
+        }
+
+        private boolean isCanceledReceiptLine(String line) {
+            if (!line.startsWith("1 x ")) {
+                return false;
+            }
+            for (ReceiptItem item : canceledItems) {
+                String prefix = item.displayName.substring(0, Math.min(10, item.displayName.length()));
+                if (line.contains(item.displayName) || (!prefix.isEmpty() && line.contains(prefix))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!receiptExtrasEnabled || isPrinting) {
+                return super.onTouchEvent(event);
+            }
+
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                touchedTarget = interactiveTargetAt(event.getX(), event.getY());
+                if (touchedTarget == Integer.MIN_VALUE) {
+                    return false;
+                }
+                touchDownX = event.getX();
+                touchDownY = event.getY();
+                return true;
+            }
+
+            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                if (Math.abs(event.getX() - touchDownX) > touchSlop
+                        || Math.abs(event.getY() - touchDownY) > touchSlop) {
+                    touchedTarget = Integer.MIN_VALUE;
+                }
+                return true;
+            }
+
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                int target = interactiveTargetAt(event.getX(), event.getY());
+                if (target == touchedTarget && target != Integer.MIN_VALUE) {
+                    performClick();
+                    if (target < offers.size()) {
+                        acceptUpsellOffer(offers.get(target));
+                    }
+                }
+                touchedTarget = Integer.MIN_VALUE;
+                return true;
+            }
+
+            if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                touchedTarget = Integer.MIN_VALUE;
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            return true;
+        }
+
+        private int interactiveTargetAt(float x, float y) {
+            for (int i = 0; i < offerHitRects.size() && i < offers.size(); i++) {
+                UpsellOffer offer = offers.get(i);
+                if (!acceptedOfferNames.contains(offer.canonicalName)
+                        && offerHitRects.get(i).contains(x, y)) {
+                    return i;
+                }
+            }
+            return Integer.MIN_VALUE;
+        }
+
+        private int contentWidthFor(int width) {
+            int paperWidth = Math.max(dp(220), width - screenOuterMargin() * 2);
+            return Math.max(dp(160), paperWidth - screenPaperPadding() * 2);
+        }
+
+        private int screenOuterMargin() {
+            return dp(6);
+        }
+
+        private int screenPaperPadding() {
+            return dp(16);
+        }
+
+        private int screenTopTear() {
+            return dp(12);
+        }
+
+        private int screenBottomTear() {
+            return dp(12);
+        }
+    }
+
+    private static class ReceiptRenderLine {
+        final String text;
+        final String kind;
+        final int height;
+
+        ReceiptRenderLine(String text, String kind, int height) {
+            this.text = text;
+            this.kind = kind;
+            this.height = height;
+        }
+    }
+}
