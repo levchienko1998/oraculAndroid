@@ -5,6 +5,9 @@ plugins {
 android {
     namespace "com.fiscaloracle.app"
     compileSdk 36
+    // The regression suite uses the SDK's built-in instrumentation test APIs.
+    useLibrary "android.test.runner", false
+    useLibrary "android.test.base", false
 
     defaultConfig {
         applicationId "com.fiscaloracle.app"
@@ -12,6 +15,7 @@ android {
         targetSdk 36
         versionCode 1
         versionName "0.1.0"
+        testInstrumentationRunner "android.test.InstrumentationTestRunner"
     }
 
     compileOptions {

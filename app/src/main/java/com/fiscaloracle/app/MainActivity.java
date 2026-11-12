@@ -25,6 +25,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -36,6 +38,8 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -61,6 +65,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final String PREFS_NAME = "fiscal_oracle";
@@ -118,6 +123,7 @@ public class MainActivity extends Activity {
     private final Random random = new Random();
 
     private SharedPreferences prefs;
+    private ReceiptArchiveStore archiveStore;
     private ReceiptContent content;
     private ReceiptCanvasView receiptView;
     private TextView statusText;
@@ -133,6 +139,12 @@ public class MainActivity extends Activity {
     private String currentReceipt = "";
     private final StringBuilder displayedReceiptBuilder = new StringBuilder();
     private boolean isPrinting = false;
+    private final Runnable refreshDay = new Runnable() {
+        @Override public void run() {
+            if (dailyButton != null) updateButtons();
+            handler.postDelayed(this, 30_000L);
+        }
+    };
 
     private enum RareReceiptType {
         PAYMENT_DECLINED,
@@ -401,6 +413,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        archiveStore = new ReceiptArchiveStore(prefs);
         content = ReceiptContent.load(this);
         migrateAnomalyCollection();
         buildUi();
@@ -410,9 +423,23 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        handler.removeCallbacks(refreshDay);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         enterImmersiveMode();
+        handler.removeCallbacks(refreshDay);
+        handler.post(refreshDay);
     }
 
     @Override
@@ -738,11 +765,7 @@ public class MainActivity extends Activity {
         }
 
         String receipt = generateReceipt(true);
-        prefs.edit()
-                .putString(KEY_LAST_DAY, today)
-                .putString(KEY_LAST_RECEIPT, receipt)
-                .apply();
-        addToHistory(receipt);
+        if (!saveToArchive(receipt, today)) return;
         printReceipt(receipt, "печатаю чек дня");
     }
 
@@ -752,7 +775,7 @@ public class MainActivity extends Activity {
         }
 
         String receipt = generateReceipt(false);
-        addToHistory(receipt);
+        if (!saveToArchive(receipt, null)) return;
         printReceipt(receipt, "касса выдала еще один чек");
     }
 
@@ -1462,21 +1485,19 @@ public class MainActivity extends Activity {
         return formatDate(calendar.getTime());
     }
 
-    private void addToHistory(String receipt) {
+    private boolean saveToArchive(String receipt, String dailyKey) {
         try {
-            JSONArray oldHistory = new JSONArray(prefs.getString(KEY_HISTORY, "[]"));
-            JSONArray newHistory = new JSONArray();
-            newHistory.put(receipt);
-            int limit = Math.min(oldHistory.length(), 24);
-            for (int i = 0; i < limit; i++) {
-                newHistory.put(oldHistory.getString(i));
-            }
-            prefs.edit().putString(KEY_HISTORY, newHistory.toString()).apply();
-        } catch (JSONException ignored) {
-            JSONArray newHistory = new JSONArray();
-            newHistory.put(receipt);
-            prefs.edit().putString(KEY_HISTORY, newHistory.toString()).apply();
+            archiveStore.add(receipt, dailyKey);
+            return true;
+        } catch (JSONException | IOException error) {
+            showArchiveError();
+            return false;
         }
+    }
+
+    private void showArchiveError() {
+        Toast.makeText(this, "Не удалось прочитать или сохранить архив. Данные не сброшены.",
+                Toast.LENGTH_LONG).show();
     }
 
     private void recordReceiptGenerated(boolean daily, Tone tone, RareReceiptType rareType) {
@@ -1532,7 +1553,9 @@ public class MainActivity extends Activity {
     }
 
     private String extractReceiptDate(String receipt) {
-        for (String line : receipt.split("\n")) {
+        String[] lines = receipt.split("\n");
+        for (int lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+            String line = lines[lineIndex];
             String trimmed = line.trim();
             if (trimmed.startsWith("Дата:")) {
                 return trimmed.substring("Дата:".length()).trim();
@@ -1590,7 +1613,9 @@ public class MainActivity extends Activity {
 
     private List<ReceiptItem> extractReceiptItems(String receipt) {
         List<ReceiptItem> items = new ArrayList<>();
-        for (String line : receipt.split("\n")) {
+        String[] lines = receipt.split("\n");
+        for (int lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+            String line = lines[lineIndex];
             String trimmed = line.trim();
             if (!trimmed.startsWith("1 x ")) {
                 continue;
@@ -1603,23 +1628,14 @@ public class MainActivity extends Activity {
             }
 
             String displayName = itemWithPrice.substring(0, splitAt).trim();
-            if (displayName.isEmpty() || containsReceiptItem(items, displayName)) {
+            if (displayName.isEmpty()) {
                 continue;
             }
 
             String canonicalName = content.matchItemName(displayName);
-            items.add(new ReceiptItem(displayName, canonicalName));
+            items.add(new ReceiptItem(displayName, canonicalName, lineIndex));
         }
         return items;
-    }
-
-    private boolean containsReceiptItem(List<ReceiptItem> items, String displayName) {
-        for (ReceiptItem item : items) {
-            if (item.displayName.equals(displayName)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void adjustThemeScore(ContentTheme theme, int delta) {
@@ -1928,7 +1944,7 @@ public class MainActivity extends Activity {
         ));
         clearArchiveButton.setOnClickListener(view -> showSettingsConfirmation(
                 "ОЧИСТКА КАССЫ",
-                "Удалить все сохраненные чеки и прогресс реестра аномалий? Отменить эту операцию нельзя.",
+                "Удалить все сохраненные чеки, включая избранное, и прогресс реестра аномалий? Отменить эту операцию нельзя.",
                 "ОЧИСТИТЬ",
                 () -> {
                     clearArchiveAndCollection();
@@ -2138,6 +2154,7 @@ public class MainActivity extends Activity {
     private void clearArchiveAndCollection() {
         SharedPreferences.Editor editor = prefs.edit()
                 .remove(KEY_HISTORY)
+                .remove(ReceiptArchiveStore.METADATA)
                 .remove(KEY_LAST_DAY)
                 .remove(KEY_LAST_RECEIPT)
                 .remove(KEY_RARE_RECEIPT_COUNT)
@@ -2174,6 +2191,17 @@ public class MainActivity extends Activity {
         }
 
         List<ReceiptItem> items = extractReceiptItems(currentReceipt);
+        try {
+            Set<Integer> canceled = archiveStore.record(currentReceipt).canceledLines;
+            List<ReceiptItem> available = new ArrayList<>();
+            for (ReceiptItem item : items) {
+                if (!canceled.contains(item.lineIndex)) available.add(item);
+            }
+            items = available;
+        } catch (JSONException error) {
+            showArchiveError();
+            return;
+        }
         if (items.isEmpty()) {
             Toast.makeText(this, "Охране нечего отменять", Toast.LENGTH_SHORT).show();
             return;
@@ -2279,6 +2307,12 @@ public class MainActivity extends Activity {
     }
 
     private void cancelReceiptItem(ReceiptItem item) {
+        try {
+            if (!archiveStore.cancel(currentReceipt, item.lineIndex)) return;
+        } catch (JSONException | IOException error) {
+            showArchiveError();
+            return;
+        }
         String rememberedItem = item.canonicalName.isEmpty() ? item.displayName : item.canonicalName;
         rememberRecent(KEY_RETURNED_ITEMS, rememberedItem, RETURNED_ITEM_LIMIT);
         rememberRecent(KEY_RECENT_ITEMS, rememberedItem, RECENT_ITEM_LIMIT);
@@ -2291,7 +2325,7 @@ public class MainActivity extends Activity {
             adjustThemeScore(theme, -3);
         }
 
-        receiptView.markCanceled(item);
+        receiptView.setReceipt(currentReceipt);
         performTerminalHaptic(receiptScroll);
         receiptScroll.post(() -> receiptScroll.fullScroll(View.FOCUS_DOWN));
         Toast.makeText(this, "ОХРАНА, ОТМЕНА: " + item.displayName, Toast.LENGTH_SHORT).show();
@@ -2404,17 +2438,48 @@ public class MainActivity extends Activity {
     }
 
     private List<HistoryReceipt> readHistory() throws JSONException {
-        JSONArray history = new JSONArray(prefs.getString(KEY_HISTORY, "[]"));
         List<HistoryReceipt> receipts = new ArrayList<>();
-        for (int i = 0; i < history.length(); i++) {
-            receipts.add(HistoryReceipt.from(history.getString(i), i));
+        for (ReceiptArchiveRecord record : archiveStore.read()) {
+            receipts.add(HistoryReceipt.from(record, receipts.size()));
         }
         return receipts;
     }
 
     private View createHistoryView(List<HistoryReceipt> history, Runnable closeDialog) {
+        LinearLayout root = new LinearLayout(this);
+        root.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(getResources().getDisplayMetrics().heightPixels * 0.70f)));
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(8), dp(16), dp(4));
+
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setTextColor(COLOR_PAPER);
+        search.setHintTextColor(COLOR_MUTED);
+        search.setTextSize(14);
+        search.setHint("Поиск: текст, магазин, дата");
+        search.setContentDescription("Поиск по архиву чеков");
+        root.addView(search, matchWrap());
+
+        LinearLayout filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.HORIZONTAL);
+        CheckBox favoritesOnly = new CheckBox(this);
+        favoritesOnly.setText("Избранное");
+        favoritesOnly.setTextColor(COLOR_PAPER);
+        CheckBox rareOnly = new CheckBox(this);
+        rareOnly.setText("Редкие");
+        rareOnly.setTextColor(COLOR_PAPER);
+        filters.addView(favoritesOnly, new LinearLayout.LayoutParams(0, -2, 1));
+        filters.addView(rareOnly, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(filters, matchWrap());
+
+        TextView count = archiveText("", 12, Typeface.NORMAL, COLOR_MUTED);
+        count.setPadding(dp(4), dp(4), dp(4), dp(8));
+        root.addView(count, matchWrap());
+
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(false);
+        root.addView(scrollView, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -2425,28 +2490,57 @@ public class MainActivity extends Activity {
         ));
 
         container.addView(createAnomalyCollectionView());
-
-        TextView receiptsTitle = archiveText("ПОСЛЕДНИЕ ЧЕКИ", 12, Typeface.BOLD, COLOR_MUTED);
-        LinearLayout.LayoutParams receiptsTitleParams = matchWrap();
-        receiptsTitleParams.setMargins(dp(4), dp(2), dp(4), dp(8));
-        container.addView(receiptsTitle, receiptsTitleParams);
-
-        if (history.isEmpty()) {
-            TextView empty = archiveText(
-                    "Архив пока пуст. Касса делает вид, что так и задумано.",
-                    13,
-                    Typeface.NORMAL,
-                    COLOR_MUTED
-            );
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(dp(12), dp(18), dp(12), dp(18));
-            container.addView(empty, matchWrap());
-        }
-
-        for (HistoryReceipt receipt : history) {
-            container.addView(createHistoryCard(receipt, closeDialog));
-        }
-        return scrollView;
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        container.addView(results, matchWrap());
+        int[] visibleLimit = {30};
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            results.removeAllViews();
+            try {
+                List<HistoryReceipt> all = readHistory();
+                int matches = 0;
+                for (HistoryReceipt receipt : all) {
+                    if (!receipt.state.matches(search.getText().toString(), favoritesOnly.isChecked(),
+                            rareOnly.isChecked(), receipt.rare)) continue;
+                    matches++;
+                    if (matches <= visibleLimit[0]) {
+                        results.addView(createHistoryCard(receipt, closeDialog, render[0]));
+                    }
+                }
+                count.setText("Найдено: " + matches + " · Всего: " + all.size());
+                if (matches == 0) {
+                    TextView empty = archiveText(all.isEmpty()
+                                    ? "Архив пока пуст. Пробейте первый чек."
+                                    : "Чеки не найдены. Измените поиск или фильтры.",
+                            14, Typeface.NORMAL, COLOR_MUTED);
+                    empty.setPadding(dp(8), dp(20), dp(8), dp(20));
+                    results.addView(empty, matchWrap());
+                } else if (matches > visibleLimit[0]) {
+                    Button more = makeButton("Показать ещё", COLOR_PANEL, Color.WHITE);
+                    more.setOnClickListener(view -> { visibleLimit[0] += 30; render[0].run(); });
+                    results.addView(more, matchWrap());
+                }
+            } catch (JSONException error) {
+                showArchiveError();
+            }
+        };
+        Runnable filterChanged = () -> {
+            visibleLimit[0] = 30;
+            render[0].run();
+            scrollView.scrollTo(0, 0);
+        };
+        favoritesOnly.setOnCheckedChangeListener((button, checked) -> filterChanged.run());
+        rareOnly.setOnCheckedChangeListener((button, checked) -> filterChanged.run());
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                filterChanged.run();
+            }
+            @Override public void afterTextChanged(Editable editable) {}
+        });
+        render[0].run();
+        return root;
     }
 
     private View createAnomalyCollectionView() {
@@ -2572,7 +2666,7 @@ public class MainActivity extends Activity {
         return registry;
     }
 
-    private View createHistoryCard(HistoryReceipt receipt, Runnable closeDialog) {
+    private View createHistoryCard(HistoryReceipt receipt, Runnable closeDialog, Runnable onChange) {
         ReceiptVisualStyle visualStyle = visualStyleFor(receipt.rawReceipt);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -2631,6 +2725,28 @@ public class MainActivity extends Activity {
         predictionParams.setMargins(0, dp(7), 0, dp(10));
         card.addView(prediction, predictionParams);
 
+        if (!receipt.state.canceledLines.isEmpty()) {
+            TextView canceled = archiveText("СТОРНО: " + receipt.state.canceledLines.size()
+                    + " поз. · изменения сохранены", 12, Typeface.BOLD, COLOR_RED);
+            card.addView(canceled, matchWrap());
+        }
+
+        Button favorite = makeButton(receipt.state.favorite ? "★ В избранном" : "☆ В избранное",
+                COLOR_PANEL, Color.WHITE);
+        favorite.setContentDescription(receipt.state.favorite
+                ? "Убрать чек из избранного" : "Добавить чек в избранное");
+        favorite.setOnClickListener(view -> {
+            try {
+                archiveStore.setFavorite(receipt.rawReceipt, !receipt.state.favorite);
+                onChange.run();
+            } catch (JSONException | IOException error) {
+                showArchiveError();
+            }
+        });
+        LinearLayout.LayoutParams favoriteParams = matchWrap();
+        favoriteParams.setMargins(0, dp(6), 0, dp(6));
+        card.addView(favorite, favoriteParams);
+
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         card.addView(actions, matchWrap());
@@ -2673,19 +2789,26 @@ public class MainActivity extends Activity {
             return;
         }
 
+        ReceiptArchiveRecord state;
+        try {
+            state = archiveStore.record(receipt);
+        } catch (JSONException error) {
+            showArchiveError();
+            return;
+        }
         recordShareAttempt(receipt);
         try {
-            Uri imageUri = createShareImage(receipt);
+            Uri imageUri = createShareImage(state);
             Intent intent = new Intent(Intent.ACTION_SEND);
             intent.setType("image/png");
             intent.putExtra(Intent.EXTRA_SUBJECT, "Фискальный Оракул");
-            intent.putExtra(Intent.EXTRA_TEXT, "Мой чек от Фискального Оракула");
+            intent.putExtra(Intent.EXTRA_TEXT, state.shareText());
             intent.putExtra(Intent.EXTRA_STREAM, imageUri);
             intent.setClipData(ClipData.newUri(getContentResolver(), "Чек судьбы", imageUri));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(Intent.createChooser(intent, "Поделиться чеком"));
         } catch (IOException e) {
-            shareReceiptText(receipt);
+            shareReceiptText(state.shareText());
         }
     }
 
@@ -2697,8 +2820,8 @@ public class MainActivity extends Activity {
         startActivity(Intent.createChooser(intent, "Поделиться чеком"));
     }
 
-    private Uri createShareImage(String receipt) throws IOException {
-        Bitmap bitmap = renderReceiptShareImage(receipt);
+    private Uri createShareImage(ReceiptArchiveRecord state) throws IOException {
+        Bitmap bitmap = renderReceiptShareImage(state);
         File folder = new File(getCacheDir(), "shared_receipts");
         if (!folder.exists() && !folder.mkdirs()) {
             throw new IOException("Could not create receipt cache folder");
@@ -2731,7 +2854,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private Bitmap renderReceiptShareImage(String receipt) {
+    private Bitmap renderReceiptShareImage(ReceiptArchiveRecord state) {
+        String receipt = state.receipt;
         ReceiptVisualStyle visualStyle = visualStyleFor(receipt);
         final int imageWidth = 1080;
         final int outerMargin = 64;
@@ -2753,7 +2877,8 @@ public class MainActivity extends Activity {
                 boldPaint,
                 titlePaint,
                 accentPaint,
-                contentWidth
+                contentWidth,
+                state.canceledLines
         );
 
         int contentHeight = 0;
@@ -2806,7 +2931,7 @@ public class MainActivity extends Activity {
 
     private List<ReceiptRenderLine> layoutReceiptLines(String receipt, Paint bodyPaint,
                                                        Paint boldPaint, Paint titlePaint,
-                                                       Paint accentPaint, int width) {
+                                                       Paint accentPaint, int width, Set<Integer> canceledLines) {
         List<ReceiptRenderLine> output = new ArrayList<>();
         String[] rawLines = receipt.split("\n", -1);
         boolean inPrediction = false;
@@ -2859,7 +2984,7 @@ public class MainActivity extends Activity {
                 height = lineHeight(paint, 1.27f);
             }
             for (String wrapped : wrapText(raw, paint, width)) {
-                output.add(new ReceiptRenderLine(wrapped, kind, height));
+                output.add(new ReceiptRenderLine(wrapped, kind, height, canceledLines.contains(i)));
             }
         }
 
@@ -3080,6 +3205,14 @@ public class MainActivity extends Activity {
         } else {
             canvas.drawText(line.text, left, baseline, paint);
         }
+        if (line.canceled) {
+            Paint strike = new Paint(Paint.ANTI_ALIAS_FLAG);
+            strike.setColor(visualStyle.accentColor);
+            strike.setStrokeWidth(Math.max(1.5f, paint.getTextSize() / 12f));
+            float strikeY = baseline + paint.ascent() * 0.34f;
+            canvas.drawLine(left, strikeY, Math.min(right, left + paint.measureText(line.text)),
+                    strikeY, strike);
+        }
     }
 
     private Paint textPaint(float textSize, int style, int color) {
@@ -3153,7 +3286,7 @@ public class MainActivity extends Activity {
         boolean dailyDone = isDailyDone();
         boolean hasReceipt = !currentReceipt.isEmpty();
 
-        dailyButton.setVisibility(hasReceipt ? View.GONE : View.VISIBLE);
+        dailyButton.setVisibility(!dailyDone || !hasReceipt ? View.VISIBLE : View.GONE);
         receiptActions.setVisibility(hasReceipt ? View.VISIBLE : View.GONE);
         dailyButton.setEnabled(enabled && !dailyDone);
         dailyButton.setText(dailyDone ? "Чек дня уже пробит" : "Пробить чек дня");
@@ -3674,10 +3807,12 @@ public class MainActivity extends Activity {
     private static class ReceiptItem {
         final String displayName;
         final String canonicalName;
+        final int lineIndex;
 
-        ReceiptItem(String displayName, String canonicalName) {
+        ReceiptItem(String displayName, String canonicalName, int lineIndex) {
             this.displayName = displayName;
             this.canonicalName = canonicalName;
+            this.lineIndex = lineIndex;
         }
     }
 
@@ -3697,6 +3832,7 @@ public class MainActivity extends Activity {
     }
 
     private static class HistoryReceipt {
+        final ReceiptArchiveRecord state;
         final String rawReceipt;
         final String number;
         final String date;
@@ -3705,9 +3841,10 @@ public class MainActivity extends Activity {
         final String prediction;
         final boolean rare;
 
-        private HistoryReceipt(String rawReceipt, String number, String date, String shop,
+        private HistoryReceipt(ReceiptArchiveRecord state, String number, String date, String shop,
                                String type, String prediction, boolean rare) {
-            this.rawReceipt = rawReceipt;
+            this.state = state;
+            this.rawReceipt = state.receipt;
             this.number = number;
             this.date = date;
             this.shop = shop;
@@ -3716,7 +3853,8 @@ public class MainActivity extends Activity {
             this.rare = rare;
         }
 
-        static HistoryReceipt from(String receipt, int index) {
+        static HistoryReceipt from(ReceiptArchiveRecord state, int index) {
+            String receipt = state.receipt;
             String[] lines = receipt.split("\n");
             String number = "ЧЕК " + (index + 1);
             String date = "";
@@ -3789,7 +3927,7 @@ public class MainActivity extends Activity {
             String preview = prediction.length() == 0
                     ? "Предсказание спряталось в складках чека."
                     : shortenPreview(prediction.toString(), 118);
-            return new HistoryReceipt(receipt, number, date, shop, type, preview, rare);
+            return new HistoryReceipt(state, number, date, shop, type, preview, rare);
         }
 
         private static String shortenPreview(String value, int max) {
@@ -3806,7 +3944,7 @@ public class MainActivity extends Activity {
         private List<ReceiptRenderLine> lines = Collections.emptyList();
         private List<UpsellOffer> offers = Collections.emptyList();
         private final List<String> acceptedOfferNames = new ArrayList<>();
-        private final List<ReceiptItem> canceledItems = new ArrayList<>();
+        private Set<Integer> canceledLineIndexes = Collections.emptySet();
         private final List<RectF> offerHitRects = new ArrayList<>();
         private int lastContentWidth = -1;
         private int contentHeight = 0;
@@ -3840,6 +3978,11 @@ public class MainActivity extends Activity {
         void setReceipt(String value) {
             boolean wasEmpty = receipt.isEmpty();
             receipt = value == null ? "" : value;
+            try {
+                canceledLineIndexes = archiveStore.record(currentReceipt).canceledLines;
+            } catch (JSONException error) {
+                canceledLineIndexes = Collections.emptySet();
+            }
             visualStyle = visualStyleFor(receipt);
             applyVisualStyle();
             if (receipt.isEmpty()) {
@@ -3867,7 +4010,7 @@ public class MainActivity extends Activity {
         void resetReceiptInteractions() {
             offers = Collections.emptyList();
             acceptedOfferNames.clear();
-            canceledItems.clear();
+            canceledLineIndexes = Collections.emptySet();
             receiptExtrasEnabled = false;
             offerHitRects.clear();
             requestLayout();
@@ -3886,17 +4029,6 @@ public class MainActivity extends Activity {
                 acceptedOfferNames.add(canonicalName);
                 invalidate();
             }
-        }
-
-        void markCanceled(ReceiptItem item) {
-            for (ReceiptItem canceled : canceledItems) {
-                if (canceled.displayName.equals(item.displayName)) {
-                    return;
-                }
-            }
-            canceledItems.add(item);
-            requestLayout();
-            invalidate();
         }
 
         @Override
@@ -3960,13 +4092,6 @@ public class MainActivity extends Activity {
                         visualSeed, visualStyle);
                 drawReceiptLineOverlay(canvas, visualStyle, line, textLeft, textRight, y,
                         getResources().getDisplayMetrics().density, visualSeed);
-                if (isCanceledReceiptLine(line.text)) {
-                    drawingPaint.setStyle(Paint.Style.STROKE);
-                    drawingPaint.setStrokeWidth(dp(2));
-                    drawingPaint.setColor(visualStyle.accentColor);
-                    float strikeY = y + line.height * 0.56f;
-                    canvas.drawLine(textLeft, strikeY, textRight, strikeY, drawingPaint);
-                }
                 y += line.height;
             }
 
@@ -3980,7 +4105,8 @@ public class MainActivity extends Activity {
                 return;
             }
 
-            lines = layoutReceiptLines(receipt, bodyPaint, boldPaint, titlePaint, accentPaint, contentWidth);
+            lines = layoutReceiptLines(receipt, bodyPaint, boldPaint, titlePaint, accentPaint,
+                    contentWidth, canceledLineIndexes);
             contentHeight = 0;
             for (ReceiptRenderLine line : lines) {
                 contentHeight += line.height;
@@ -4004,7 +4130,7 @@ public class MainActivity extends Activity {
                 return 0;
             }
             int visibleOfferCount = Math.min(2, offers.size());
-            return dp(76 + visibleOfferCount * 76 + canceledItems.size() * 22);
+            return dp(76 + visibleOfferCount * 76);
         }
 
         private void drawReceiptExtras(Canvas canvas, int left, int right, int startY) {
@@ -4026,13 +4152,6 @@ public class MainActivity extends Activity {
             drawTextInRow(canvas, ellipsizeText(subtitle, marketMetaPaint, right - left),
                     left, y, dp(24), marketMetaPaint);
             y += dp(24);
-
-            for (ReceiptItem canceled : canceledItems) {
-                String notice = "СТОРНО: " + canceled.displayName;
-                drawTextInRow(canvas, ellipsizeText(notice, marketAccentPaint, right - left),
-                        left, y, dp(22), marketAccentPaint);
-                y += dp(22);
-            }
 
             int visibleOfferCount = Math.min(2, offers.size());
             for (int i = 0; i < visibleOfferCount; i++) {
@@ -4137,19 +4256,6 @@ public class MainActivity extends Activity {
             return value.substring(0, end).trim() + suffix;
         }
 
-        private boolean isCanceledReceiptLine(String line) {
-            if (!line.startsWith("1 x ")) {
-                return false;
-            }
-            for (ReceiptItem item : canceledItems) {
-                String prefix = item.displayName.substring(0, Math.min(10, item.displayName.length()));
-                if (line.contains(item.displayName) || (!prefix.isEmpty() && line.contains(prefix))) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         @Override
         public boolean onTouchEvent(MotionEvent event) {
             if (!receiptExtrasEnabled || isPrinting) {
@@ -4236,11 +4342,17 @@ public class MainActivity extends Activity {
         final String text;
         final String kind;
         final int height;
+        final boolean canceled;
 
         ReceiptRenderLine(String text, String kind, int height) {
+            this(text, kind, height, false);
+        }
+
+        ReceiptRenderLine(String text, String kind, int height, boolean canceled) {
             this.text = text;
             this.kind = kind;
             this.height = height;
+            this.canceled = canceled;
         }
     }
 }
