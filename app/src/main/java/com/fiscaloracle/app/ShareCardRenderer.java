@@ -6,6 +6,7 @@ import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.graphics.text.LineBreaker;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -20,6 +21,8 @@ final class ShareCardRenderer {
     private static final int PAPER_WIDTH = WIDTH - 2 * PAPER_LEFT;
     private static final int TEXT_WIDTH = PAPER_WIDTH - 120;
     private static final int RED = 0xffc53a2b;
+    private static final int REPORT_INK = 0xff1c1a16;
+    private static final int REPORT_TEAL = 0xff146353;
     private static final Typeface MONO = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
 
     private ShareCardRenderer() {}
@@ -31,7 +34,11 @@ final class ShareCardRenderer {
         canvas.translate(0, story ? 220 : 64);
         int height = story ? 1480 : PAPER_WIDTH;
         drawPaper(canvas, height, card.paperColor);
-        drawSpark(canvas, height * .085f, story ? 50 : 36, card.accentColor);
+        if (card.storeStamp.isEmpty()) {
+            drawSpark(canvas, height * .085f, story ? 50 : 36, card.accentColor);
+        } else {
+            FateStamp.draw(canvas, card.storeStamp, CENTER, height * .085f, TEXT_WIDTH, story ? 100 : 82);
+        }
         drawLabel(canvas, card.brand, height * .16f, story ? 40 : 36, card.inkColor);
 
         Paint rule = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -46,9 +53,65 @@ final class ShareCardRenderer {
         String title = line.canceled ? line.canceledLabel : line.label;
         drawLabel(canvas, title, height * .29f, story ? 38 : 32, line.canceled ? RED : card.accentColor);
         drawQuote(canvas, line, height, story ? 86 : 72, card.inkColor);
+        if (!line.disclaimer.isEmpty()) {
+            drawLabel(canvas, line.disclaimer, height * .66f, story ? 32 : 27, card.inkColor);
+        }
         drawBarcode(canvas, height * .81f, story ? 102 : 68, card.number, card.inkColor);
         drawLabel(canvas, card.number, height * .91f, story ? 34 : 30, card.inkColor);
         return image;
+    }
+
+    static Bitmap renderReport(ShiftReport report, AppLanguage ui) {
+        Bitmap image = Bitmap.createBitmap(WIDTH, 1350, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(image);
+        canvas.drawColor(0xff161615);
+        canvas.translate(0, 64);
+        drawPaper(canvas, image.getHeight() - 128, 0xfffff8e8);
+
+        Paint stamp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stamp.setStyle(Paint.Style.STROKE);
+        stamp.setStrokeWidth(5);
+        stamp.setColor(REPORT_TEAL);
+        canvas.drawRoundRect(CENTER - 80, 48, CENTER + 80, 126, 10, 10, stamp);
+        drawLabel(canvas, "Z-01", 87, 44, REPORT_TEAL);
+        drawLabel(canvas, ui.text("Недельный Z-отчёт"), 186, 53, REPORT_INK);
+        drawLabel(canvas, report.range(ui), 252, 42, REPORT_INK);
+
+        Paint rule = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rule.setColor(REPORT_INK);
+        rule.setAlpha(150);
+        rule.setStrokeWidth(3);
+        rule.setPathEffect(new DashPathEffect(new float[]{15, 11}, 0));
+        for (int y : new int[]{305, 652, 1032}) {
+            canvas.drawLine(CENTER - TEXT_WIDTH / 2f, y, CENTER + TEXT_WIDTH / 2f, y, rule);
+        }
+        int base = report.isEmpty() ? 380 : 400;
+        drawMetric(canvas, ui.text("Дней с чеком"), report.days, base);
+        drawMetric(canvas, ui.text("Бонусные чеки"), report.bonuses, base + 86);
+        drawMetric(canvas, ui.text("Аномалии"), report.anomalies, base + 172);
+        if (report.isEmpty()) drawLabel(canvas, ui.text("На этой неделе чеков нет"), 605, 35, REPORT_TEAL);
+        drawLabel(canvas, ui.text("Сбылось?"), 718, 48, REPORT_TEAL);
+        if (report.hasMarks()) {
+            drawMetric(canvas, ForecastOutcome.HIT.title(ui), report.hits, 815);
+            drawMetric(canvas, ForecastOutcome.ALMOST.title(ui), report.almost, 895);
+            drawMetric(canvas, ForecastOutcome.MISS.title(ui), report.misses, 975);
+        } else {
+            drawLabel(canvas, ui.text("Пока нет отметок"), 870, 41, REPORT_INK);
+        }
+        drawBarcode(canvas, 1112, 82, "Z", REPORT_INK);
+        return image;
+    }
+
+    private static void drawMetric(Canvas canvas, String label, int value, float baseline) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setTypeface(MONO);
+        paint.setTextSize(41);
+        paint.setColor(REPORT_INK);
+        canvas.drawText(label, CENTER - TEXT_WIDTH / 2f, baseline, paint);
+        paint.setTextSize(55);
+        paint.setColor(REPORT_TEAL);
+        paint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText(Integer.toString(value), CENTER + TEXT_WIDTH / 2f, baseline, paint);
     }
 
     private static void drawPaper(Canvas canvas, int height, int color) {
@@ -121,13 +184,15 @@ final class ShareCardRenderer {
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setIncludePad(false)
                 .setLineSpacing(0, 1.09f)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                // Inlined integer, identical to Layout.BREAK_STRATEGY_BALANCED on API 23+.
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .build();
     }
 
     private static void drawQuote(Canvas canvas, ShareCard.Line line, int height, int maxSize, int ink) {
-        float available = height * .32f;
+        boolean hasDisclaimer = !line.disclaimer.isEmpty();
+        float available = height * (hasDisclaimer ? .26f : .32f);
         int low = 18;
         int high = maxSize;
         // Let Android break long words and respect grapheme boundaries. Never ellipsize a quote.
@@ -139,7 +204,7 @@ final class ShareCardRenderer {
         StaticLayout layout = wrap(line.body, low, ink);
         float scale = Math.min(1f, available / layout.getHeight());
         canvas.save();
-        canvas.translate(CENTER, height * .51f);
+        canvas.translate(CENTER, height * (hasDisclaimer ? .47f : .51f));
         canvas.scale(scale, scale);
         canvas.translate(-TEXT_WIDTH / 2f, -layout.getHeight() / 2f);
         layout.draw(canvas);

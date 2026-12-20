@@ -44,7 +44,10 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -128,8 +131,13 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private ReceiptArchiveStore archiveStore;
+    private AlertDialog historyDialog;
+    private ArchiveTransferDialog archiveTransfer;
     private SharePreviewDialog sharePreview;
     private Dialog anomalyGallery;
+    private AlertDialog outcomeDialog;
+    private AlertDialog shiftReportDialog;
+    private Runnable refreshArchiveDay;
     private TextView terminalBadge;
     private final EnumMap<AppLanguage, ReceiptContent> contentByLanguage = new EnumMap<>(AppLanguage.class);
     private ReceiptContent content;
@@ -141,6 +149,8 @@ public class MainActivity extends Activity {
     private Runnable refreshDailySettings;
     private ScrollView receiptScroll;
     private Button dailyButton;
+    private Button askButton;
+    private AlertDialog askDialog;
     private ImageButton extraButton;
     private ImageButton shareButton;
     private ImageButton cancelButton;
@@ -159,6 +169,7 @@ public class MainActivity extends Activity {
     private final Runnable refreshDay = new Runnable() {
         @Override public void run() {
             if (dailyButton != null) updateButtons();
+            if (refreshArchiveDay != null) refreshArchiveDay.run();
             handler.postDelayed(this, 30_000L);
         }
     };
@@ -256,6 +267,13 @@ public class MainActivity extends Activity {
             this.separatorColor = separatorColor;
             this.borderColor = borderColor;
             this.stampText = stampText;
+        }
+
+        int paperFor(FateStore store) { return store == FateStore.CLASSIC ? paperColor : store.paper; }
+        int inkFor(FateStore store) { return store == FateStore.CLASSIC ? inkColor : store.ink; }
+        int accentFor(FateStore store) {
+            // Keep each anomaly's own stamp and accent on top of the chosen paper.
+            return this == REGULAR && store != FateStore.CLASSIC ? store.accent : accentColor;
         }
     }
 
@@ -456,6 +474,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!DailyReminder.OPEN_DAILY.equals(intent.getAction())) return;
+        if (askDialog != null) askDialog.dismiss();
         settlePrinter();
         receiptView.resetReceiptInteractions();
         restoreTodayReceipt();
@@ -473,6 +492,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (archiveTransfer != null) archiveTransfer.dismiss();
+        if (historyDialog != null) historyDialog.dismiss();
+        if (askDialog != null) askDialog.dismiss();
+        if (outcomeDialog != null) outcomeDialog.dismiss();
+        if (shiftReportDialog != null) shiftReportDialog.dismiss();
         if (sharePreview != null) sharePreview.dismiss();
         if (anomalyGallery != null) anomalyGallery.dismiss();
         cancelPrinterEffects();
@@ -698,8 +722,20 @@ public class MainActivity extends Activity {
         configureTearGesture();
         root.addView(tearButton, new LinearLayout.LayoutParams(-1, dp(44)));
 
+        LinearLayout printActions = new LinearLayout(this);
+        printActions.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(printActions, matchWrap());
         dailyButton = makeButton(t("Пробить чек дня"), COLOR_RED, Color.WHITE);
-        root.addView(dailyButton, fullButtonParams());
+        dailyButton.setPadding(dp(6), dp(6), dp(6), dp(6));
+        LinearLayout.LayoutParams dailyParams = new LinearLayout.LayoutParams(0, -1, 1f);
+        dailyParams.setMarginEnd(dp(6));
+        printActions.addView(dailyButton, dailyParams);
+
+        askButton = makeButton("?  " + t("Спроси кассу"), COLOR_PANEL, COLOR_TEAL);
+        askButton.setPadding(dp(6), dp(6), dp(6), dp(6));
+        askButton.setBackground(terminalKey(COLOR_PANEL, Color.rgb(31, 30, 28), COLOR_TEAL));
+        askButton.setContentDescription(t("Спроси кассу"));
+        printActions.addView(askButton, new LinearLayout.LayoutParams(0, -1, 1f));
 
         receiptActions = new LinearLayout(this);
         receiptActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -760,6 +796,7 @@ public class MainActivity extends Activity {
         receiptActions.addView(extraButton, terminalButtonParams(dp(3), 0));
 
         dailyButton.setOnClickListener(view -> printDailyReceipt());
+        askButton.setOnClickListener(view -> showAskDialog());
         extraButton.setOnClickListener(view -> printExtraReceipt());
         shareButton.setOnClickListener(view -> shareReceipt());
         cancelButton.setOnClickListener(view -> showCancelDialog());
@@ -868,6 +905,44 @@ public class MainActivity extends Activity {
         if (!saveToArchive(receipt, today)) return;
         DailyWidget.refresh(this);
         printReceipt(receipt, t("печатаю чек дня"));
+    }
+
+    private void showAskDialog() {
+        if (isPrinting || isTearing || askDialog != null) return;
+        askDialog = new AlertDialog.Builder(this)
+                .setTitle(t("Спроси кассу"))
+                .setMessage(t("Загадай вопрос, на который можно ответить «да» или «нет». Вводить его не нужно.")
+                        + "\n\n" + t("Это шутка, а не совет."))
+                .setNegativeButton(t("ОТМЕНА"), null)
+                .setPositiveButton(t("Пробить ответ"), (dialog, which) -> {
+                    if (askDialog != dialog) return;
+                    askDialog = null;
+                    printAnswer();
+                })
+                .setOnDismissListener(dialog -> {
+                    if (askDialog == dialog) askDialog = null;
+                })
+                .show();
+    }
+
+    private void printAnswer() {
+        if (isPrinting || isTearing) return;
+        RegisterAnswers.Answer answer = content.answers.pick(random, supportMode(),
+                prefs.getString(ReceiptArchiveStore.LAST_ANSWER_ID, ""));
+        StringBuilder receipt = new StringBuilder();
+        FateStore store = FateStore.selected(prefs);
+        store.appendHeader(receipt, language(), t("Спроси кассу"), t("Случай"),
+                1000 + random.nextInt(9000), t("ОТВЕТ"), formatDate(new Date()));
+        receipt.append(t("ОТВЕТ:\n")).append(answer.text)
+                .append("\n\n").append(t("Это шутка, а не совет."));
+        String document = store.finish(receipt, language());
+        try {
+            archiveStore.addAnswer(document, answer.id);
+        } catch (JSONException | IOException error) {
+            showArchiveError();
+            return;
+        }
+        printReceipt(document, t("печатаю ответ"));
     }
 
     private void printExtraReceipt() {
@@ -1098,14 +1173,15 @@ public class MainActivity extends Activity {
         String shop = theme != null ? themeShop(theme)
                 : support ? t("Касса добрых мелочей") : pick(content.shops);
         String cashier = support ? t("Друг на смене") : pick(content.cashiers);
-        String checkNo = String.valueOf(1000 + random.nextInt(9000));
+        int checkNo = 1000 + random.nextInt(9000);
         String date = formatDate(new Date());
 
         int itemCount = 4 + random.nextInt(2);
         List<String> items = shuffledItems(probeTheme, theme, itemCount);
 
         StringBuilder receipt = new StringBuilder();
-        appendReceiptHeader(receipt, shop, cashier, checkNo, daily ? t("ДЕНЬ") : t("БОНУС"), date);
+        FateStore store = FateStore.selected(prefs);
+        store.appendHeader(receipt, language(), shop, cashier, checkNo, daily ? t("ДЕНЬ") : t("БОНУС"), date);
         appendItems(receipt, items, itemCount, "0.00");
 
         receipt.append("------------------------------\n");
@@ -1117,7 +1193,7 @@ public class MainActivity extends Activity {
         receipt.append(prediction.text).append("\n\n");
         receipt.append(support ? t("Можно идти в своём темпе.") : t("Спасибо, что выбрали случайность."));
         recordReceiptGenerated(daily, prediction.tone, null);
-        return receipt.toString();
+        return store.finish(receipt, language());
     }
 
     private ContentTheme pickProbeTheme() {
@@ -1229,14 +1305,15 @@ public class MainActivity extends Activity {
     private String generateRareReceipt(boolean daily, RareReceiptType type, ContentTheme probeTheme) {
         ContentTheme theme = selectedTheme();
         String cashier = pick(content.cashiers);
-        String checkNo = String.valueOf(1000 + random.nextInt(9000));
+        int checkNo = 1000 + random.nextInt(9000);
+        FateStore store = FateStore.selected(prefs);
         StringBuilder receipt = new StringBuilder();
 
         switch (type) {
             case PAYMENT_DECLINED:
                 int declinedItemCount = 3 + random.nextInt(2);
                 List<String> declinedItems = shuffledItems(probeTheme, theme, declinedItemCount);
-                appendReceiptHeader(receipt, theme == null ? t("Терминал отказанных операций") : themeShop(theme), cashier, checkNo,
+                store.appendHeader(receipt, language(), theme == null ? t("Терминал отказанных операций") : themeShop(theme), cashier, checkNo,
                         t("ОТКЛОНЕНО"), formatDate(new Date()));
                 appendItems(receipt, declinedItems, declinedItemCount, "0.00");
                 receipt.append("------------------------------\n");
@@ -1251,7 +1328,7 @@ public class MainActivity extends Activity {
             case FATE_REFUND:
                 int refundItemCount = 3 + random.nextInt(2);
                 List<String> refundItems = shuffledItems(probeTheme, theme, refundItemCount);
-                appendReceiptHeader(receipt, theme == null ? t("Отдел возврата судьбы") : themeShop(theme), cashier, checkNo,
+                store.appendHeader(receipt, language(), theme == null ? t("Отдел возврата судьбы") : themeShop(theme), cashier, checkNo,
                         t("ВОЗВРАТ"), formatDate(new Date()));
                 appendItems(receipt, refundItems, refundItemCount, "-0.00");
                 receipt.append("------------------------------\n");
@@ -1265,7 +1342,7 @@ public class MainActivity extends Activity {
 
             case FUTURE_RECEIPT:
                 List<String> futureItems = shuffledItems(probeTheme, theme, 4);
-                appendReceiptHeader(receipt, theme == null ? t("Касса из будущего") : themeShop(theme), cashier, checkNo,
+                store.appendHeader(receipt, language(), theme == null ? t("Касса из будущего") : themeShop(theme), cashier, checkNo,
                         t("БУДУЩЕЕ"), futureDate());
                 appendItems(receipt, futureItems, 4, "0.00");
                 receipt.append("------------------------------\n");
@@ -1278,7 +1355,7 @@ public class MainActivity extends Activity {
                 break;
 
             case SERVICE_DOCUMENT:
-                appendReceiptHeader(receipt, theme == null ? t("Служебный отдел Вселенной") : themeShop(theme), cashier, checkNo,
+                store.appendHeader(receipt, language(), theme == null ? t("Служебный отдел Вселенной") : themeShop(theme), cashier, checkNo,
                         t("АКТ"), formatDate(new Date()));
                 appendSpecialItems(receipt, theme, SERVICE_ACTS, 2);
                 receipt.append("------------------------------\n");
@@ -1291,7 +1368,7 @@ public class MainActivity extends Activity {
                 break;
 
             case NOT_FOR_YOU:
-                appendReceiptHeader(receipt, theme == null ? t("Архив закрытых чеков") : themeShop(theme), cashier, checkNo,
+                store.appendHeader(receipt, language(), theme == null ? t("Архив закрытых чеков") : themeShop(theme), cashier, checkNo,
                         t("НЕ ДЛЯ ВАС"), formatDate(new Date()));
                 appendSpecialItems(receipt, theme, CLASSIFIED_LINES, 4);
                 receipt.append("------------------------------\n");
@@ -1305,17 +1382,7 @@ public class MainActivity extends Activity {
         }
 
         recordReceiptGenerated(daily, null, type);
-        return receipt.toString();
-    }
-
-    private void appendReceiptHeader(StringBuilder receipt, String shop, String cashier,
-                                     String checkNo, String checkType, String date) {
-        receipt.append(t("ООО \"Случайность и Партнеры\"\n"));
-        receipt.append(shop).append("\n");
-        receipt.append(t("Кассир: ")).append(cashier).append("\n");
-        receipt.append(t("ЧЕК N ")).append(checkNo).append(" / ").append(checkType).append("\n");
-        receipt.append(t("Дата: ")).append(date).append("\n");
-        receipt.append("------------------------------\n");
+        return store.finish(receipt, language());
     }
 
     private void appendItems(StringBuilder receipt, List<String> items, int count, String price) {
@@ -1743,7 +1810,8 @@ public class MainActivity extends Activity {
 
     private boolean saveToArchive(String receipt, String dailyKey) {
         try {
-            archiveStore.add(receipt, dailyKey);
+            if (dailyKey == null) archiveStore.addBonus(receipt, todayKey());
+            else archiveStore.add(receipt, dailyKey);
             return true;
         } catch (JSONException | IOException error) {
             showArchiveError();
@@ -1830,6 +1898,11 @@ public class MainActivity extends Activity {
     private void recordShareAttempt(String receipt) {
         SharedPreferences.Editor editor = prefs.edit();
         increment(editor, KEY_SHARE_COUNT);
+        if (ReceiptArchiveRecord.isAnswer(receipt)) {
+            // An answer isn't feedback on the themes or tone of ordinary receipts.
+            editor.apply();
+            return;
+        }
 
         Tone tone = contentForReceipt(receipt).toneOfPrediction(extractPredictionText(receipt));
         if (tone != null) {
@@ -1920,6 +1993,7 @@ public class MainActivity extends Activity {
     }
 
     private RareReceiptType detectRareReceiptType(String receipt) {
+        if (ReceiptArchiveRecord.isAnswer(receipt)) return null;
         if (AppLanguage.contains(receipt, "ОПЛАТА ОТКЛОНЕНА") || AppLanguage.contains(receipt, "/ ОТКЛОНЕНО")) {
             return RareReceiptType.PAYMENT_DECLINED;
         }
@@ -1973,29 +2047,51 @@ public class MainActivity extends Activity {
     }
 
     private void showHistory() {
+        if (historyDialog != null && historyDialog.isShowing()) return;
         settlePrinter();
         try {
             List<HistoryReceipt> history = readHistory();
-            final AlertDialog[] dialogRef = new AlertDialog[1];
             View archiveView = createHistoryView(history, () -> {
-                if (dialogRef[0] != null) {
-                    dialogRef[0].dismiss();
-                }
+                if (historyDialog != null) historyDialog.dismiss();
             });
-            dialogRef[0] = new AlertDialog.Builder(this)
+            historyDialog = new AlertDialog.Builder(this)
                     .setTitle(t("Архив чеков"))
                     .setView(archiveView)
                     .setNegativeButton(t("Закрыть"), null)
                     .create();
-            dialogRef[0].setOnShowListener(dialog -> enterImmersiveMode());
-            dialogRef[0].show();
+            historyDialog.setOnDismissListener(dialog -> {
+                if (historyDialog == dialog) historyDialog = null;
+            });
+            historyDialog.setOnShowListener(dialog -> enterImmersiveMode());
+            historyDialog.show();
         } catch (JSONException e) {
             Toast.makeText(this, t("Архив поврежден"), Toast.LENGTH_SHORT).show();
         }
     }
 
+    private ArchiveTransferDialog archiveTransfer() {
+        if (archiveTransfer == null) {
+            archiveTransfer = new ArchiveTransferDialog(this, prefs, () -> {
+                // Rebuild the full archive, including its collection summary, not the printed paper.
+                refreshTerminalBadge();
+                if (historyDialog != null) historyDialog.dismiss();
+                showHistory();
+            });
+        }
+        return archiveTransfer;
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        // Android may recreate the activity while its system document picker is open.
+        if (ArchiveTransferDialog.handles(requestCode) && resultCode == RESULT_OK) {
+            archiveTransfer().onDocument(requestCode, data == null ? null : data.getData());
+        }
+    }
+
     private void refreshReceiptExtras(boolean scrollToExtras) {
-        if (currentReceipt.isEmpty() || supportMode() || !prefs.getBoolean(KEY_SHOW_OFFERS, true)) {
+        if (currentReceipt.isEmpty() || ReceiptArchiveRecord.isAnswer(currentReceipt)
+                || supportMode() || !prefs.getBoolean(KEY_SHOW_OFFERS, true)) {
             receiptView.setReceiptExtras(Collections.emptyList(), false);
             return;
         }
@@ -2022,6 +2118,55 @@ public class MainActivity extends Activity {
 
     private void updateThemeButton(Button button) {
         button.setText(t("Тема чека") + ": " + ReceiptTheme.selected(prefs).label(language()) + "  ▾");
+    }
+
+    private String storeButtonTitle() {
+        return t("Магазины судьбы") + ": " + FateStore.selected(prefs).title(language()) + "  ▾";
+    }
+
+    private AlertDialog storePicker(Button button) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), dp(6), dp(14), dp(6));
+        scroll.addView(panel, matchWrap());
+        TextView hint = makeReceiptDialogText(t("Только для новых чеков. Пример не сохраняется."),
+                12, COLOR_MUTED, false, Gravity.START);
+        panel.addView(hint, matchWrap());
+
+        RadioGroup choices = new RadioGroup(this);
+        panel.addView(choices, matchWrap());
+        FateStore selected = FateStore.selected(prefs);
+        for (FateStore store : FateStore.values()) {
+            RadioButton choice = new RadioButton(this);
+            choice.setId(View.generateViewId());
+            choice.setTag(store);
+            choice.setMinHeight(dp(48));
+            choice.setText(store.title(language()));
+            choice.setTextColor(Color.WHITE);
+            choice.setTextSize(15);
+            choices.addView(choice, new RadioGroup.LayoutParams(-1, -2));
+            if (store == selected) choices.check(choice.getId());
+        }
+
+        ReceiptCanvasView sample = new ReceiptCanvasView();
+        panel.addView(sample, matchWrap());
+        sample.showSample(selected.sample(language()));
+        choices.setOnCheckedChangeListener((group, checkedId) -> {
+            FateStore store = (FateStore) group.findViewById(checkedId).getTag();
+            sample.showSample(store.sample(language()));
+        });
+        return new AlertDialog.Builder(this)
+                .setTitle(t("Магазины судьбы"))
+                .setView(scroll)
+                .setNegativeButton(t("ОТМЕНА"), null)
+                .setPositiveButton(t("Выбрать"), (dialog, which) -> {
+                    View choice = choices.findViewById(choices.getCheckedRadioButtonId());
+                    FateStore store = (FateStore) choice.getTag();
+                    prefs.edit().putString(FateStore.PREFERENCE, store.key).apply();
+                    button.setText(storeButtonTitle());
+                })
+                .create();
     }
 
     private void addReceiptThemeSettings(LinearLayout panel, Switch offersSwitch) {
@@ -2212,6 +2357,14 @@ public class MainActivity extends Activity {
                 11, COLOR_MUTED, false, Gravity.START);
         panel.addView(languageHint, matchWrap());
 
+        Button storeButton = makeButton(storeButtonTitle(), COLOR_PANEL, COLOR_TEAL);
+        storeButton.setTextSize(14);
+        storeButton.setPadding(dp(10), dp(8), dp(10), dp(8));
+        storeButton.setOnClickListener(view -> storePicker(storeButton).show());
+        LinearLayout.LayoutParams storeParams = matchWrap();
+        storeParams.topMargin = dp(10);
+        panel.addView(storeButton, storeParams);
+
         Switch offersSwitch = makeSettingsSwitch(
                 t("ДОПТОВАРЫ В ЧЕКЕ"),
                 prefs.getBoolean(KEY_SHOW_OFFERS, true)
@@ -2332,7 +2485,7 @@ public class MainActivity extends Activity {
         ));
         clearArchiveButton.setOnClickListener(view -> showSettingsConfirmation(
                 t("ОЧИСТКА КАССЫ"),
-                t("Удалить все чеки, включая избранное, а также коллекцию аномалий и значки? Это действие нельзя отменить."),
+                t("Удалить все чеки, избранное, отметки о предсказаниях, коллекцию аномалий и значки? Это действие нельзя отменить."),
                 t("ОЧИСТИТЬ"),
                 () -> {
                     clearArchiveAndCollection();
@@ -2547,6 +2700,7 @@ public class MainActivity extends Activity {
                 .remove(ReceiptArchiveStore.METADATA)
                 .remove(ReceiptArchiveStore.LAST_DAY)
                 .remove(ReceiptArchiveStore.LAST_RECEIPT)
+                .remove(ReceiptArchiveStore.LAST_ANSWER_ID)
                 .remove(KEY_RARE_RECEIPT_COUNT)
                 .remove(KEY_RECENT_RARE_TYPES)
                 .remove(KEY_ANOMALY_BADGE)
@@ -2882,14 +3036,26 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
+        Button report = makeButton(t("Закрытие смены"), COLOR_PANEL, COLOR_TEAL);
+        report.setOnClickListener(view -> showShiftReport());
+        LinearLayout.LayoutParams reportLayout = matchWrap();
+        reportLayout.bottomMargin = dp(10);
+        container.addView(report, reportLayout);
+        Button transfer = makeButton(t("Архив с собой"), COLOR_PANEL, COLOR_TEAL);
+        transfer.setOnClickListener(view -> archiveTransfer().show());
+        LinearLayout.LayoutParams transferLayout = matchWrap();
+        transferLayout.bottomMargin = dp(10);
+        container.addView(transfer, transferLayout);
         container.addView(anomalySummary(() -> showAnomalyCollection(closeDialog)));
         LinearLayout results = new LinearLayout(this);
         results.setOrientation(LinearLayout.VERTICAL);
         container.addView(results, matchWrap());
         int[] visibleLimit = {30};
+        String[] displayedDay = {todayKey()};
         Runnable[] render = new Runnable[1];
         render[0] = () -> {
             results.removeAllViews();
+            displayedDay[0] = todayKey();
             try {
                 List<HistoryReceipt> all = readHistory();
                 int matches = 0;
@@ -2898,7 +3064,7 @@ public class MainActivity extends Activity {
                             rareOnly.isChecked(), receipt.rare)) continue;
                     matches++;
                     if (matches <= visibleLimit[0]) {
-                        results.addView(createHistoryCard(receipt, closeDialog, render[0]));
+                        results.addView(createHistoryCard(receipt, closeDialog, render[0], displayedDay[0]));
                     }
                 }
                 count.setText(t("Найдено: ") + matches + t(" · Всего: ") + all.size());
@@ -2932,8 +3098,87 @@ public class MainActivity extends Activity {
             }
             @Override public void afterTextChanged(Editable editable) {}
         });
+        Runnable refresh = () -> {
+            if (!todayKey().equals(displayedDay[0])) render[0].run();
+        };
+        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) { refreshArchiveDay = refresh; }
+            @Override public void onViewDetachedFromWindow(View view) {
+                if (refreshArchiveDay == refresh) refreshArchiveDay = null;
+            }
+        });
         render[0].run();
         return root;
+    }
+
+    private void showShiftReport() {
+        if (shiftReportDialog != null && shiftReportDialog.isShowing()) return;
+        List<ReceiptArchiveRecord> archive;
+        try {
+            // Always use the complete archive, independent of filters and visible pages.
+            archive = archiveStore.read();
+        } catch (JSONException error) {
+            showArchiveError();
+            return;
+        }
+        AppLanguage ui = language();
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setGravity(Gravity.CENTER_VERTICAL);
+        navigation.setPadding(dp(12), dp(12), dp(12), dp(12));
+        Button previous = makeButton("‹", COLOR_PANEL, COLOR_TEAL);
+        Button next = makeButton("›", COLOR_PANEL, COLOR_TEAL);
+        previous.setContentDescription(t("Предыдущая неделя"));
+        next.setContentDescription(t("Следующая неделя"));
+        for (Button arrow : new Button[]{previous, next}) {
+            arrow.setTextSize(24);
+            arrow.setPadding(0, 0, 0, 0);
+        }
+        TextView title = archiveText(t("Закрытие смены"), 16, Typeface.BOLD, COLOR_PAPER);
+        title.setGravity(Gravity.CENTER);
+        navigation.addView(previous, new LinearLayout.LayoutParams(dp(48), -2));
+        navigation.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        navigation.addView(next, new LinearLayout.LayoutParams(dp(48), -2));
+
+        ScrollView scroll = new ScrollView(this);
+        ImageView preview = new ImageView(this);
+        preview.setAdjustViewBounds(true);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        scroll.addView(preview, new ScrollView.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setCustomTitle(navigation)
+                .setView(scroll)
+                .setNegativeButton(t("Закрыть"), null)
+                .setPositiveButton(t("Поделиться"), null)
+                .create();
+        shiftReportDialog = dialog;
+        dialog.setOnDismissListener(closed -> {
+            if (shiftReportDialog == closed) shiftReportDialog = null;
+        });
+        dialog.show();
+        Button share = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        int[] weeksBack = {0};
+        Runnable refresh = () -> {
+            ShiftReport report = new ShiftReport(archive, Calendar.getInstance(), weeksBack[0]);
+            Bitmap card = ShareCardRenderer.renderReport(report, ui);
+            String text = report.shareText(ui);
+            preview.setImageBitmap(card);
+            preview.setContentDescription(text);
+            scroll.scrollTo(0, 0);
+            next.setEnabled(weeksBack[0] > 0);
+            next.setAlpha(next.isEnabled() ? 1f : .4f);
+            share.setOnClickListener(view -> {
+                if (!view.isEnabled()) return;
+                view.setEnabled(false);
+                previous.setEnabled(false);
+                next.setEnabled(false);
+                exportShare(dialog, null, ui, card, text);
+            });
+        };
+        previous.setOnClickListener(view -> { weeksBack[0]++; refresh.run(); });
+        next.setOnClickListener(view -> {
+            if (weeksBack[0] > 0) { weeksBack[0]--; refresh.run(); }
+        });
+        refresh.run();
     }
 
     private int discoveredAnomalyCount() {
@@ -3122,12 +3367,45 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private View createHistoryCard(HistoryReceipt receipt, Runnable closeDialog, Runnable onChange) {
+    private void showOutcomePicker(ReceiptArchiveRecord receipt, Runnable onChange) {
+        if (outcomeDialog != null && outcomeDialog.isShowing()) return;
+        ForecastOutcome[] options = ForecastOutcome.values();
+        String[] labels = new String[options.length + (receipt.forecastOutcome == null ? 0 : 1)];
+        for (int i = 0; i < options.length; i++) labels[i] = options[i].title(language());
+        if (receipt.forecastOutcome != null) labels[options.length] = t("Убрать отметку");
+        outcomeDialog = new AlertDialog.Builder(this)
+                .setTitle(t("Сбылось?"))
+                .setItems(labels, (dialog, which) -> {
+                    try {
+                        archiveStore.setForecastOutcome(receipt.receipt, which < options.length ? options[which] : null);
+                        onChange.run();
+                    } catch (JSONException | IOException error) {
+                        showArchiveError();
+                    }
+                })
+                .setNegativeButton(t("ОТМЕНА"), null)
+                .setOnDismissListener(dialog -> {
+                    if (outcomeDialog == dialog) outcomeDialog = null;
+                })
+                .show();
+    }
+
+    private View createHistoryCard(HistoryReceipt receipt, Runnable closeDialog, Runnable onChange, String today) {
         ReceiptVisualStyle visualStyle = visualStyleFor(receipt.rawReceipt);
+        String[] raw = receipt.rawReceipt.split("\n");
+        FateStore store = FateStore.saved(raw);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setBackground(rounded(COLOR_PAPER, 6, Color.rgb(226, 217, 196), 1));
+        if (store == FateStore.CLASSIC) {
+            card.setBackground(rounded(COLOR_PAPER, 6, Color.rgb(226, 217, 196), 1));
+        } else {
+            card.setBackground(rounded(store.paper, 6, store.accent, 1));
+            TextView name = archiveText(raw[0], 14, Typeface.BOLD, store.ink);
+            name.setGravity(Gravity.CENTER);
+            card.addView(name, matchWrap());
+            card.addView(new FateStamp(this, raw[raw.length - 2]), new LinearLayout.LayoutParams(-1, dp(36)));
+        }
 
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -3180,6 +3458,18 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams predictionParams = matchWrap();
         predictionParams.setMargins(0, dp(7), 0, dp(10));
         card.addView(prediction, predictionParams);
+
+        if (receipt.state.canMark(today)) {
+            ForecastOutcome outcome = receipt.state.forecastOutcome;
+            String question = t("Сбылось?");
+            String label = outcome == null ? question : outcome.title(language());
+            Button mark = makeButton(label + "  ▾", outcome == null ? 0xffefe8d9 : 0xffd2efe7, COLOR_INK);
+            mark.setContentDescription(outcome == null ? question : question + " " + label);
+            mark.setTextSize(14);
+            mark.setPadding(dp(8), dp(6), dp(8), dp(6));
+            mark.setOnClickListener(view -> showOutcomePicker(receipt.state, onChange));
+            card.addView(mark, matchWrap());
+        }
 
         if (!receipt.state.canceledLines.isEmpty()) {
             TextView canceled = archiveText(t("СТОРНО: ") + receipt.state.canceledLines.size()
@@ -3275,7 +3565,7 @@ public class MainActivity extends Activity {
         sharePreview.show();
     }
 
-    private void exportShare(SharePreviewDialog dialog, String receipt, AppLanguage documentLanguage,
+    private void exportShare(Dialog dialog, String receipt, AppLanguage documentLanguage,
                              Bitmap image, String text) {
         // Encode the visible bitmap off the UI thread, only after an explicit Share tap.
         new Thread(() -> {
@@ -3289,8 +3579,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
                 dialog.dismiss();
-                recordShareAttempt(receipt);
-                startActivity(Intent.createChooser(intent, t("Поделиться чеком")));
+                if (receipt != null) recordShareAttempt(receipt);
+                startActivity(Intent.createChooser(intent, t(receipt == null ? "Поделиться" : "Поделиться чеком")));
             });
         }, "receipt-export").start();
     }
@@ -3347,6 +3637,7 @@ public class MainActivity extends Activity {
     private Bitmap renderReceiptShareImage(ReceiptArchiveRecord state) {
         String receipt = state.receipt;
         ReceiptVisualStyle visualStyle = visualStyleFor(receipt);
+        FateStore store = FateStore.saved(receipt.split("\n"));
         final int imageWidth = 1080;
         final int outerMargin = 64;
         final int paperWidth = imageWidth - outerMargin * 2;
@@ -3355,10 +3646,10 @@ public class MainActivity extends Activity {
         final int bottomTear = 30;
         final int contentWidth = paperWidth - paperPadding * 2;
 
-        Paint bodyPaint = textPaint(30, Typeface.NORMAL, visualStyle.inkColor);
-        Paint boldPaint = textPaint(31, Typeface.BOLD, visualStyle.inkColor);
-        Paint titlePaint = textPaint(34, Typeface.BOLD, visualStyle.inkColor);
-        Paint accentPaint = textPaint(30, Typeface.BOLD, visualStyle.accentColor);
+        Paint bodyPaint = textPaint(30, Typeface.NORMAL, visualStyle.inkFor(store));
+        Paint boldPaint = textPaint(31, Typeface.BOLD, visualStyle.inkFor(store));
+        Paint titlePaint = textPaint(34, Typeface.BOLD, visualStyle.inkFor(store));
+        Paint accentPaint = textPaint(30, Typeface.BOLD, visualStyle.accentFor(store));
         Paint mutedPaint = textPaint(24, Typeface.NORMAL, visualStyle.mutedColor);
 
         List<ReceiptRenderLine> lines = layoutReceiptLines(
@@ -3368,7 +3659,8 @@ public class MainActivity extends Activity {
                 titlePaint,
                 accentPaint,
                 contentWidth,
-                state.canceledLines
+                state.canceledLines,
+                store
         );
 
         int contentHeight = 0;
@@ -3378,8 +3670,12 @@ public class MainActivity extends Activity {
 
         int paperHeight = topTear + paperPadding + contentHeight + paperPadding + bottomTear;
         int imageHeight = paperHeight + outerMargin * 2;
-        Bitmap bitmap = Bitmap.createBitmap(imageWidth, imageHeight, Bitmap.Config.ARGB_8888);
+        // A transferred paper may be much taller than one printed by this terminal.
+        float imageScale = Math.min(1f, 8192f / imageHeight);
+        Bitmap bitmap = Bitmap.createBitmap((int) Math.ceil(imageWidth * imageScale),
+                (int) Math.ceil(imageHeight * imageScale), Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
+        canvas.scale(imageScale, imageScale);
 
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(COLOR_BG);
@@ -3396,7 +3692,7 @@ public class MainActivity extends Activity {
         canvas.drawPath(paperPath, paint);
         canvas.restore();
 
-        paint.setColor(visualStyle.paperColor);
+        paint.setColor(visualStyle.paperFor(store));
         canvas.drawPath(paperPath, paint);
         drawPaperGrain(canvas, paperLeft, paperTop, paperWidth, paperHeight, receipt.hashCode());
         drawReceiptStyleDecorations(canvas, visualStyle, paperPath, paperLeft, paperTop,
@@ -3421,7 +3717,8 @@ public class MainActivity extends Activity {
 
     private List<ReceiptRenderLine> layoutReceiptLines(String receipt, Paint bodyPaint,
                                                        Paint boldPaint, Paint titlePaint,
-                                                       Paint accentPaint, int width, Set<Integer> canceledLines) {
+                                                       Paint accentPaint, int width, Set<Integer> canceledLines,
+                                                       FateStore store) {
         List<ReceiptRenderLine> output = new ArrayList<>();
         String[] rawLines = receipt.split("\n", -1);
         boolean inPrediction = false;
@@ -3443,17 +3740,24 @@ public class MainActivity extends Activity {
                 continue;
             }
 
+            if (store != FateStore.CLASSIC && i >= rawLines.length - 2 && FateStore.stampStyle(raw) == store) {
+                output.add(new ReceiptRenderLine(raw, "stamp", lineHeight(accentPaint, 2.75f)));
+                continue;
+            }
+
             String kind = "body";
             Paint paint = bodyPaint;
             if (i == 0 || i == 1) {
                 kind = "title";
                 paint = titlePaint;
-            } else if (AppLanguage.startsWith(raw, "ЧЕК N")
-                    || AppLanguage.startsWith(raw, "ИТОГО:")
-                    || AppLanguage.startsWith(raw, "ПРЕДСКАЗАНИЕ:")) {
-                kind = AppLanguage.startsWith(raw, "ПРЕДСКАЗАНИЕ:") ? "accent" : "bold";
-                paint = AppLanguage.startsWith(raw, "ПРЕДСКАЗАНИЕ:") ? accentPaint : boldPaint;
-                inPrediction = AppLanguage.startsWith(raw, "ПРЕДСКАЗАНИЕ:");
+            } else if (ReceiptArchiveRecord.isPredictionHeader(raw)) {
+                kind = "accent";
+                paint = accentPaint;
+                inPrediction = true;
+            } else if (AppLanguage.startsWith(raw, "ЧЕК N") || AppLanguage.startsWith(raw, "ИТОГО:")) {
+                kind = "bold";
+                paint = boldPaint;
+                inPrediction = false;
             } else if (isRareHeaderLine(raw)) {
                 kind = "accent";
                 paint = accentPaint;
@@ -3667,17 +3971,8 @@ public class MainActivity extends Activity {
         }
 
         if ("stamp".equals(line.kind)) {
-            Paint stampPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            stampPaint.setStyle(Paint.Style.STROKE);
-            stampPaint.setStrokeWidth(4f);
-            stampPaint.setColor(visualStyle.accentColor);
-            float inset = Math.min(180f, (right - left) * 0.24f);
-            RectF rect = new RectF(left + inset, y + 6, right - inset, y + line.height - 12);
-            canvas.drawRoundRect(rect, 10, 10, stampPaint);
-            Paint stampText = textPaint(Math.max(18f, line.height * 0.39f), Typeface.BOLD,
-                    visualStyle.accentColor);
-            drawCenteredText(canvas, line.text.toUpperCase(Locale.ROOT), (left + right) / 2f,
-                    y + (line.height - stampText.descent() - stampText.ascent()) / 2f, stampText);
+            FateStamp.draw(canvas, line.text, (left + right) / 2f, y + line.height / 2f,
+                    right - left, line.height);
             return;
         }
 
@@ -3784,18 +4079,22 @@ public class MainActivity extends Activity {
         boolean enabled = !isPrinting && !isTearing;
         boolean dailyDone = isDailyDone();
         boolean hasReceipt = !currentReceipt.isEmpty();
+        boolean answer = ReceiptArchiveRecord.isAnswer(currentReceipt);
 
-        dailyButton.setVisibility(!dailyDone || !hasReceipt ? View.VISIBLE : View.GONE);
+        dailyButton.setVisibility(!dailyDone || !hasReceipt || answer ? View.VISIBLE : View.GONE);
         receiptActions.setVisibility(View.VISIBLE);
         dailyButton.setEnabled(enabled);
         dailyButton.setText(dailyDone ? t("Открыть чек дня") : t("Пробить чек дня"));
+        askButton.setEnabled(enabled);
+        askButton.setAlpha(enabled ? 1f : .55f);
         extraButton.setEnabled(enabled);
         tearButton.setVisibility(hasReceipt ? View.VISIBLE : View.GONE);
         tearButton.setEnabled(enabled && hasReceipt);
         historyButton.setEnabled(enabled);
         settingsButton.setEnabled(enabled);
         shareButton.setEnabled(enabled && hasReceipt);
-        cancelButton.setEnabled(enabled && hasReceipt);
+        cancelButton.setVisibility(answer ? View.GONE : View.VISIBLE);
+        cancelButton.setEnabled(enabled && hasReceipt && !answer);
         dailyButton.setAlpha(dailyButton.isEnabled() ? 1f : 0.55f);
         extraButton.setAlpha(extraButton.isEnabled() ? 1f : 0.55f);
         shareButton.setAlpha(shareButton.isEnabled() ? 1f : 0.55f);
@@ -3983,6 +4282,7 @@ public class MainActivity extends Activity {
     }
 
     private static class ReceiptContent {
+        final RegisterAnswers answers;
         final String[] shops;
         final String[] cashiers;
         final ToneBuckets items;
@@ -3996,13 +4296,14 @@ public class MainActivity extends Activity {
         final String[] serviceDocumentPredictions;
         final String[] classifiedPredictions;
 
-        private ReceiptContent(String[] shops, String[] cashiers, ToneBuckets items, String[] moods,
+        private ReceiptContent(RegisterAnswers answers, String[] shops, String[] cashiers, ToneBuckets items, String[] moods,
                                ToneBuckets predictions, ContentTheme[] themes, String[] rareNotes,
                                String[] paymentDeclinedPredictions,
                                String[] fateRefundPredictions,
                                String[] futurePredictions,
                                String[] serviceDocumentPredictions,
                                String[] classifiedPredictions) {
+            this.answers = answers;
             this.shops = shops;
             this.cashiers = cashiers;
             this.items = items;
@@ -4019,6 +4320,7 @@ public class MainActivity extends Activity {
 
         static ReceiptContent load(Activity activity, AppLanguage language) {
             return new ReceiptContent(
+                    readAnswers(activity, language),
                     readStringArray(activity, language, "shops.json", DEFAULT_SHOPS),
                     readStringArray(activity, language, "cashiers.json", DEFAULT_CASHIERS),
                     readToneBuckets(activity, language, "items_by_tone.json", DEFAULT_ITEMS),
@@ -4089,6 +4391,14 @@ public class MainActivity extends Activity {
                 return AppLanguage.afterLabel(target, "Скидка: ");
             }
             return target;
+        }
+
+        private static RegisterAnswers readAnswers(Activity activity, AppLanguage language) {
+            try (InputStream input = activity.getAssets().open(language.contentPath("ask_register.json"))) {
+                return new RegisterAnswers(language, new JSONArray(readAll(input)));
+            } catch (IOException | JSONException error) {
+                return new RegisterAnswers(language, new JSONArray());
+            }
         }
 
         private static ToneBuckets readToneBuckets(Activity activity, AppLanguage language, String fileName, String[] fallback) {
@@ -4368,8 +4678,7 @@ public class MainActivity extends Activity {
             String shop = lines.length > 1 && !lines[1].trim().isEmpty()
                     ? lines[1].trim()
                     : documentLanguage.text("Архивный чек");
-            StringBuilder prediction = new StringBuilder();
-            boolean collectPrediction = false;
+            String prediction = ReceiptArchiveRecord.prediction(receipt);
             boolean rare = false;
 
             for (String line : lines) {
@@ -4386,27 +4695,13 @@ public class MainActivity extends Activity {
                         || AppLanguage.startsWith(trimmed, "ДОКУМЕНТ НЕ ДЛЯ ВАС")) {
                     rare = true;
                 }
-
-                if (collectPrediction) {
-                    if (trimmed.isEmpty()
-                            || AppLanguage.startsWith(trimmed, "Спасибо")
-                            || trimmed.startsWith("QR:")) {
-                        collectPrediction = false;
-                    } else {
-                        if (prediction.length() > 0) {
-                            prediction.append(' ');
-                        }
-                        prediction.append(trimmed);
-                    }
-                }
-
-                if (AppLanguage.startsWith(trimmed, "ПРЕДСКАЗАНИЕ:")) {
-                    collectPrediction = true;
-                }
             }
 
             String type;
-            if (AppLanguage.contains(number, "/ ОТКЛОНЕНО")) {
+            if (ReceiptArchiveRecord.isAnswer(number)) {
+                type = documentLanguage.text("ОТВЕТ");
+                rare = false;
+            } else if (AppLanguage.contains(number, "/ ОТКЛОНЕНО")) {
                 type = documentLanguage.text("ОТКЛОНЕНО");
                 rare = true;
             } else if (AppLanguage.contains(number, "/ ВОЗВРАТ")) {
@@ -4433,7 +4728,7 @@ public class MainActivity extends Activity {
 
             String preview = prediction.length() == 0
                     ? documentLanguage.text("Предсказание спряталось в складках чека.")
-                    : shortenPreview(prediction.toString(), 118);
+                    : shortenPreview(prediction, 118);
             return new HistoryReceipt(state, number, date, shop, type, preview, rare);
         }
 
@@ -4448,6 +4743,7 @@ public class MainActivity extends Activity {
     private class ReceiptCanvasView extends View {
         private String receipt = "";
         private ReceiptVisualStyle visualStyle = ReceiptVisualStyle.REGULAR;
+        private FateStore store = FateStore.CLASSIC;
         private List<ReceiptRenderLine> lines = Collections.emptyList();
         private List<UpsellOffer> offers = Collections.emptyList();
         private final List<String> acceptedOfferNames = new ArrayList<>();
@@ -4483,35 +4779,44 @@ public class MainActivity extends Activity {
         }
 
         void setReceipt(String value) {
-            boolean wasEmpty = receipt.isEmpty();
-            receipt = value == null ? "" : value;
             try {
                 canceledLineIndexes = archiveStore.record(currentReceipt).canceledLines;
             } catch (JSONException error) {
                 canceledLineIndexes = Collections.emptySet();
             }
+            String text = value == null ? "" : value;
+            // While the paper is moving, the identifying footer is not visible yet.
+            display(text, isPrinting ? currentReceipt : text);
+        }
+
+        void showSample(String sample) {
+            setClickable(false);
+            setContentDescription(sample);
+            display(sample, sample);
+        }
+
+        private void display(String text, String document) {
+            receipt = text;
+            store = FateStore.saved(document.split("\n"));
             visualStyle = visualStyleFor(receipt);
             applyVisualStyle();
-            if (receipt.isEmpty()) {
-                visualSeed = 5713;
-            } else if (wasEmpty) {
-                visualSeed = receipt.hashCode();
-            }
+            // Match export: a reopened classic receipt must not inherit the previous shop's paper grain.
+            visualSeed = document.isEmpty() ? 5713 : document.hashCode();
             lastContentWidth = -1;
             requestLayout();
             invalidate();
         }
 
         private void applyVisualStyle() {
-            bodyPaint.setColor(visualStyle.inkColor);
-            boldPaint.setColor(visualStyle.inkColor);
-            titlePaint.setColor(visualStyle.inkColor);
-            accentPaint.setColor(visualStyle.accentColor);
+            bodyPaint.setColor(visualStyle.inkFor(store));
+            boldPaint.setColor(visualStyle.inkFor(store));
+            titlePaint.setColor(visualStyle.inkFor(store));
+            accentPaint.setColor(visualStyle.accentFor(store));
             mutedPaint.setColor(visualStyle.mutedColor);
-            marketTitlePaint.setColor(visualStyle.inkColor);
-            marketBodyPaint.setColor(visualStyle.inkColor);
+            marketTitlePaint.setColor(visualStyle.inkFor(store));
+            marketBodyPaint.setColor(visualStyle.inkFor(store));
             marketMetaPaint.setColor(visualStyle.mutedColor);
-            marketAccentPaint.setColor(visualStyle.accentColor);
+            marketAccentPaint.setColor(visualStyle.accentFor(store));
         }
 
         void resetReceiptInteractions() {
@@ -4576,7 +4881,7 @@ public class MainActivity extends Activity {
             canvas.drawPath(paperPath, drawingPaint);
             canvas.restore();
 
-            drawingPaint.setColor(visualStyle.paperColor);
+            drawingPaint.setColor(visualStyle.paperFor(store));
             canvas.drawPath(paperPath, drawingPaint);
             drawPaperGrain(canvas, paperLeft, paperTop, paperWidth, paperHeight, visualSeed);
             drawReceiptStyleDecorations(canvas, visualStyle, paperPath, paperLeft, paperTop,
@@ -4613,7 +4918,7 @@ public class MainActivity extends Activity {
             }
 
             lines = layoutReceiptLines(receipt, bodyPaint, boldPaint, titlePaint, accentPaint,
-                    contentWidth, canceledLineIndexes);
+                    contentWidth, canceledLineIndexes, store);
             contentHeight = 0;
             for (ReceiptRenderLine line : lines) {
                 contentHeight += line.height;
@@ -4675,7 +4980,7 @@ public class MainActivity extends Activity {
             int offerRight = Math.round(row.right);
             int offerTop = Math.round(row.top);
             drawingPaint.setStyle(Paint.Style.FILL);
-            drawingPaint.setColor(blendColors(visualStyle.paperColor, Color.WHITE, 0.35f));
+            drawingPaint.setColor(blendColors(visualStyle.paperFor(store), Color.WHITE, 0.35f));
             canvas.drawRect(row, drawingPaint);
             drawingPaint.setStyle(Paint.Style.STROKE);
             drawingPaint.setStrokeWidth(dp(1));

@@ -23,6 +23,11 @@ final class ReceiptArchiveStore {
     static final String METADATA = "archive_metadata_v1";
     static final String LAST_DAY = "last_day";
     static final String LAST_RECEIPT = "last_receipt";
+    static final String LAST_ANSWER_ID = "last_answer_id";
+    static final String DAILY_DAY = "dailyDay";
+    static final String BONUS_DAY = "bonusDay";
+    static final String OUTCOME = "forecastOutcome";
+    static final String TRANSFER = "transferV1";
     private final SharedPreferences preferences;
 
     static SharedPreferences preferences(Context context) {
@@ -60,8 +65,52 @@ final class ReceiptArchiveStore {
     }
 
     void add(String receipt, String dailyKey) throws JSONException, IOException {
+        insert(receipt, preferences.edit(), dailyKey);
+    }
+
+    void addBonus(String receipt, String day) throws JSONException, IOException {
+        // Only the actual bonus-print action can establish this for an anomaly.
+        // Never relabel an already known daily when the archive de-duplicates a receipt.
+        JSONObject metadata = metadata();
+        String id = ReceiptArchiveRecord.idFor(receipt);
+        JSONObject state = metadata.has(id) ? metadata.getJSONObject(id) : new JSONObject();
+        if (!state.has(DAILY_DAY) && !receipt.equals(preferences.getString(LAST_RECEIPT, ""))) {
+            metadata.put(id, state.put(BONUS_DAY, day));
+        }
+        insert(receipt, preferences.edit().putString(METADATA, metadata.toString()), null);
+    }
+
+    void addAnswer(String receipt, String answerId) throws JSONException, IOException {
+        // Persist the no-repeat marker and the receipt together without touching the daily slot.
+        insert(receipt, preferences.edit().putString(LAST_ANSWER_ID, answerId), null);
+    }
+
+    private void insert(String receipt, SharedPreferences.Editor editor, String dailyKey) throws JSONException, IOException {
         // Do not replace a damaged archive with a new one: leave the original recoverable.
         JSONArray previous = new JSONArray(preferences.getString(HISTORY, "[]"));
+        if (dailyKey != null) {
+            JSONObject metadata = metadata();
+            // The last daily slot was the only proof for a pre-upgrade anomaly. Keep
+            // that date beside the exact document before rotating the slot.
+            String last = preferences.getString(LAST_RECEIPT, "");
+            if (!last.isEmpty() && contains(previous, last)) {
+                String id = ReceiptArchiveRecord.idFor(last);
+                JSONObject saved = metadata.optJSONObject(id);
+                String date = ReceiptIssue.valid(preferences.getString(LAST_DAY, ""));
+                if (date != null && !metadata.has(id)) {
+                    metadata.put(id, new JSONObject().put(DAILY_DAY, date));
+                } else if (date != null && saved != null && !saved.has(DAILY_DAY)) {
+                    saved.put(DAILY_DAY, date);
+                }
+            }
+            String id = ReceiptArchiveRecord.idFor(receipt);
+            JSONObject state = metadata.has(id) ? metadata.getJSONObject(id) : new JSONObject();
+            if (!dailyKey.equals(state.optString(DAILY_DAY))) state.remove(OUTCOME);
+            state.remove(BONUS_DAY);
+            metadata.put(id, state.put(DAILY_DAY, dailyKey));
+            editor.putString(LAST_DAY, dailyKey).putString(LAST_RECEIPT, receipt)
+                    .putString(METADATA, metadata.toString());
+        }
         JSONArray updated = new JSONArray();
         updated.put(receipt);
         for (int i = 0; i < previous.length(); i++) {
@@ -70,11 +119,29 @@ final class ReceiptArchiveStore {
                 updated.put(old);
             }
         }
-        SharedPreferences.Editor editor = preferences.edit().putString(HISTORY, updated.toString());
-        if (dailyKey != null) {
-            editor.putString(LAST_DAY, dailyKey).putString(LAST_RECEIPT, receipt);
-        }
-        persist(editor);
+        persist(editor.putString(HISTORY, updated.toString()));
+    }
+
+    private static boolean contains(JSONArray history, String receipt) throws JSONException {
+        for (int i = 0; i < history.length(); i++) if (receipt.equals(history.getString(i))) return true;
+        return false;
+    }
+
+    boolean setForecastOutcome(String receipt, ForecastOutcome outcome) throws JSONException, IOException {
+        // Re-check membership and the local date when the user commits a choice,
+        // even if a picker was left open across midnight or a time zone change.
+        if (!contains(new JSONArray(preferences.getString(HISTORY, "[]")), receipt)) return false;
+        JSONObject metadata = metadata();
+        ReceiptArchiveRecord current = record(receipt, metadata);
+        if (!current.canMark(todayKey())) return false;
+        JSONObject state = metadata.optJSONObject(current.id);
+        if (state == null) state = new JSONObject();
+        if (outcome == null) state.remove(OUTCOME);
+        else state.put(OUTCOME, outcome.key);
+        if (state.length() == 0) metadata.remove(current.id);
+        else metadata.put(current.id, state);
+        persist(preferences.edit().putString(METADATA, metadata.toString()));
+        return true;
     }
 
     void setFavorite(String receipt, boolean favorite) throws JSONException, IOException {
@@ -111,7 +178,17 @@ final class ReceiptArchiveStore {
     }
 
     private ReceiptArchiveRecord record(String receipt, JSONObject metadata) throws JSONException {
-        JSONObject state = metadata.optJSONObject(ReceiptArchiveRecord.idFor(receipt));
+        return record(receipt, metadata, preferences.getString(LAST_RECEIPT, ""), preferences.getString(LAST_DAY, ""));
+    }
+
+    static ReceiptArchiveRecord record(String receipt, JSONObject metadata, String lastReceipt, String lastDay)
+            throws JSONException {
+        String id = ReceiptArchiveRecord.idFor(receipt);
+        JSONObject state = metadata.optJSONObject(id);
+        String recordedDay = null;
+        if (state == null && metadata.has(id)) recordedDay = ""; // Malformed metadata is not legacy.
+        else if (state != null && state.has(DAILY_DAY)) recordedDay = state.optString(DAILY_DAY, "");
+        else if (receipt.equals(lastReceipt)) recordedDay = lastDay;
         Set<Integer> canceled = new HashSet<>();
         if (state != null) {
             JSONArray lines = state.optJSONArray("canceledLines");
@@ -119,7 +196,15 @@ final class ReceiptArchiveStore {
                 for (int i = 0; i < lines.length(); i++) canceled.add(lines.getInt(i));
             }
         }
-        return new ReceiptArchiveRecord(receipt, state != null && state.optBoolean("favorite"), canceled);
+        ForecastOutcome outcome = state == null ? null : ForecastOutcome.fromKey(state.optString(OUTCOME));
+        String bonusDay = state != null && state.has(BONUS_DAY) ? state.optString(BONUS_DAY, "") : null;
+        JSONObject transfer = state == null ? null : state.optJSONObject(TRANSFER);
+        ReceiptIssue issue = transfer == null
+                ? ReceiptIssue.resolve(receipt.split("\n", -1), recordedDay, bonusDay)
+                : ReceiptIssue.imported(transfer.optString("role"), transfer.optString("day"),
+                        !"regular".equals(transfer.optString("kind")));
+        return new ReceiptArchiveRecord(receipt, state != null && state.optBoolean("favorite"), canceled,
+                issue, outcome);
     }
 
     private void persist(SharedPreferences.Editor editor) throws IOException {

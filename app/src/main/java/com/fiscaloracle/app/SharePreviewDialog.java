@@ -145,7 +145,7 @@ final class SharePreviewDialog extends Dialog {
             text = receiptText;
         } else {
             ShareCard.Line line = card.lines.get(selectedLine);
-            choose.setVisibility(View.VISIBLE);
+            choose.setVisibility(card.lines.size() > 1 ? View.VISIBLE : View.GONE);
             choose.setText(line.menuTitle(ui) + "  ▾");
             choose.setContentDescription(ui.text("Выбрать строку") + ": " + line.menuTitle(ui));
             image = ShareCardRenderer.render(card, line, format == Format.STORY);

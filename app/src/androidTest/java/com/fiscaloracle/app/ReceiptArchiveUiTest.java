@@ -26,6 +26,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -181,6 +183,22 @@ public class ReceiptArchiveUiTest extends ActivityInstrumentationTestCase2<MainA
     }
 
     @UiThreadTest
+    public void testTallImportedPaperDoesNotAllocateAnUnboundedShareImage() throws Exception {
+        StringBuilder paper = new StringBuilder(RECEIPT);
+        for (int i = 0; i < 210; i++) paper.append("\n1 x Кава 0.00");
+        ReceiptArchiveRecord record = new ReceiptArchiveRecord(paper.toString(), false,
+                java.util.Collections.emptySet());
+        Bitmap preview = render(record);
+        try {
+            assertTrue(preview.getWidth() > 0);
+            assertTrue(preview.getHeight() <= 8192);
+            assertEquals(paper.toString(), record.shareText());
+        } finally {
+            preview.recycle();
+        }
+    }
+
+    @UiThreadTest
     public void testPreviewPngMatchesProviderAndFallbackSharesSelectedTextOnly() throws Exception {
         store.add(RECEIPT, null);
         setField("currentReceipt", RECEIPT);
@@ -252,6 +270,68 @@ public class ReceiptArchiveUiTest extends ActivityInstrumentationTestCase2<MainA
         } finally {
             getInstrumentation().removeMonitor(chooser);
         }
+    }
+
+    @UiThreadTest
+    public void testShiftPreviewIgnoresFiltersAndNeverNavigatesIntoFuture() throws Exception {
+        store.add(RECEIPT, ReceiptArchiveStore.todayKey());
+        Map<String, ?> before = preferences.getAll();
+        View archive = (View) invoke("createHistoryView", new Class<?>[]{List.class, Runnable.class},
+                Collections.emptyList(), (Runnable) () -> {});
+        findType(archive, EditText.class).setText("not found");
+        assertNotNull(findText(archive, "Найдено: 0 · Всего: 1"));
+        findText(archive, "Закрытие смены").performClick();
+        AlertDialog report = (AlertDialog) getField("shiftReportDialog");
+        try {
+            View root = report.getWindow().getDecorView();
+            View next = findText(root, "›");
+            assertFalse(next.isEnabled());
+            ShiftReport current = new ShiftReport(store.read(), Calendar.getInstance(), 0);
+            assertEquals(1, current.days);
+            ArrayList<View> matches = new ArrayList<>();
+            root.findViewsWithText(matches, current.shareText(AppLanguage.RUSSIAN),
+                    View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1, matches.size());
+            ImageView preview = (ImageView) matches.get(0);
+            Bitmap expected = ShareCardRenderer.renderReport(current, AppLanguage.RUSSIAN);
+            try { assertTrue(expected.sameAs(((BitmapDrawable) preview.getDrawable()).getBitmap())); }
+            finally { expected.recycle(); }
+            findText(root, "‹").performClick();
+            assertTrue(next.isEnabled());
+            assertTrue(preview.getContentDescription().toString().contains("На этой неделе чеков нет"));
+            next.performClick();
+            assertFalse(next.isEnabled());
+            assertEquals(current.shareText(AppLanguage.RUSSIAN), preview.getContentDescription());
+        } finally { report.cancel(); }
+        assertEquals(before, preferences.getAll());
+    }
+
+    public void testEmptyArchiveReportSharesOnlyOnTapAndNeverUpdatesCounters() throws Throwable {
+        preferences.edit().putInt("share_count", 12).putString(AppLanguage.PREFERENCE, "uk").commit();
+        Map<String, ?> before = preferences.getAll();
+        Instrumentation.ActivityMonitor chooser = getInstrumentation().addMonitor(
+                new IntentFilter(Intent.ACTION_CHOOSER), null, true);
+        try {
+            runTestOnUiThread(() -> {
+                try {
+                    View archive = (View) invoke("createHistoryView", new Class<?>[]{List.class, Runnable.class},
+                            Collections.emptyList(), (Runnable) () -> {});
+                    findText(archive, "Закриття зміни").performClick();
+                    AlertDialog report = (AlertDialog) getField("shiftReportDialog");
+                    assertTrue(report.isShowing());
+                    assertEquals(0, chooser.getHits());
+                    Button share = report.getButton(AlertDialog.BUTTON_POSITIVE);
+                    share.performClick();
+                    share.performClick();
+                    assertFalse(share.isEnabled());
+                } catch (Exception error) { throw new AssertionError(error); }
+            });
+            long deadline = SystemClock.uptimeMillis() + 5000;
+            while (chooser.getHits() == 0 && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20);
+            getInstrumentation().waitForIdleSync();
+            assertEquals(1, chooser.getHits());
+            assertEquals(before, preferences.getAll());
+        } finally { getInstrumentation().removeMonitor(chooser); }
     }
 
     private Bitmap render(ReceiptArchiveRecord record) throws Exception {

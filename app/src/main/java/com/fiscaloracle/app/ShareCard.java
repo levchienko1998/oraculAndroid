@@ -9,6 +9,7 @@ import java.util.Locale;
 final class ShareCard {
     final AppLanguage language;
     final String brand;
+    final String storeStamp;
     final String number;
     final int paperColor;
     final int inkColor;
@@ -16,22 +17,27 @@ final class ShareCard {
     final List<Line> lines;
 
     ShareCard(ReceiptArchiveRecord record, String forecast, int paperColor, int inkColor, int accentColor) {
-        this.paperColor = paperColor;
-        this.inkColor = inkColor;
-        this.accentColor = accentColor;
+        String[] raw = record.receipt.split("\n");
+        FateStore store = FateStore.saved(raw);
+        boolean classic = store == FateStore.CLASSIC;
+        this.paperColor = classic ? paperColor : store.paper;
+        this.inkColor = classic ? inkColor : store.ink;
+        this.accentColor = classic ? accentColor : store.accent;
         language = AppLanguage.forReceipt(record.receipt);
-        brand = language.text("ФИСКАЛЬНЫЙ ОРАКУЛ");
+        brand = classic ? language.text("ФИСКАЛЬНЫЙ ОРАКУЛ") : raw[0];
+        storeStamp = classic ? "" : raw[raw.length - 2];
         List<Line> choices = new ArrayList<>();
-        if (!forecast.isEmpty()) choices.add(new Line(language, forecast, -1, 0, false));
+        if (!forecast.isEmpty()) {
+            choices.add(new Line(language, forecast, -1, 0, false, ReceiptArchiveRecord.isAnswer(record.receipt)));
+        }
         String header = null;
         int itemNumber = 0;
-        String[] raw = record.receipt.split("\n");
         for (int i = 0; i < raw.length; i++) {
             String row = raw[i].trim();
             if (header == null && AppLanguage.startsWith(row, "ЧЕК N")) header = row;
             String name = ReceiptArchiveRecord.itemDisplayName(row);
             if (!name.isEmpty()) {
-                choices.add(new Line(language, name, i, ++itemNumber, record.canceledLines.contains(i)));
+                choices.add(new Line(language, name, i, ++itemNumber, record.canceledLines.contains(i), false));
             }
         }
         number = header != null ? header : language.text("ЧЕК");
@@ -41,26 +47,30 @@ final class ShareCard {
     static final class Line {
         final String body;
         final String label;
+        final String disclaimer;
         final String canceledLabel;
         final boolean canceled;
         final int index; // Original line index, not the item's display name or its position in the picker.
         private final int itemNumber;
 
-        private Line(AppLanguage language, String body, int index, int itemNumber, boolean canceled) {
+        private Line(AppLanguage language, String body, int index, int itemNumber, boolean canceled, boolean answer) {
             this.index = index;
             this.body = body;
             this.itemNumber = itemNumber;
             this.canceled = canceled;
-            label = language.text(index == -1 ? "Предсказание" : "Позиция").toUpperCase(Locale.ROOT);
+            disclaimer = answer ? language.text("Это шутка, а не совет.") : "";
+            label = language.text(answer ? "Ответ" : index == -1 ? "Предсказание" : "Позиция")
+                    .toUpperCase(Locale.ROOT);
             canceledLabel = language.text("[СТОРНО]").replace("[", "").replace("]", "");
         }
 
         String menuTitle(AppLanguage ui) {
-            if (index == -1) return ui.text("Предсказание");
+            if (index == -1) return ui.text(disclaimer.isEmpty() ? "Предсказание" : "Ответ");
             return itemNumber + ". " + (canceled ? ui.text("[СТОРНО]") + " " : "") + body;
         }
 
         String shareText() {
+            if (!disclaimer.isEmpty()) return body + "\n" + disclaimer;
             return canceled ? "[" + canceledLabel + "] " + body : body;
         }
     }

@@ -14,19 +14,34 @@ final class ReceiptArchiveRecord {
     final String id;
     final boolean favorite;
     final Set<Integer> canceledLines;
+    final ReceiptIssue issue;
+    final String dailyDay;
+    final ForecastOutcome forecastOutcome;
 
     ReceiptArchiveRecord(String receipt, boolean favorite, Set<Integer> canceledLines) {
+        this(receipt, favorite, canceledLines, ReceiptIssue.resolve(receipt.split("\n", -1), null, null), null);
+    }
+
+    ReceiptArchiveRecord(String receipt, boolean favorite, Set<Integer> canceledLines,
+                         ReceiptIssue issue, ForecastOutcome outcome) {
         this.receipt = receipt;
         this.id = idFor(receipt);
         this.favorite = favorite;
         Set<Integer> validLines = new HashSet<>();
         String[] lines = receipt.split("\n", -1);
+        this.issue = issue;
+        dailyDay = issue != null && issue.role == ReceiptIssue.Role.DAILY ? issue.day : null;
+        forecastOutcome = dailyDay == null ? null : outcome;
         for (int index : canceledLines) {
             if (index >= 0 && index < lines.length && lines[index].trim().startsWith("1 x ")) {
                 validLines.add(index);
             }
         }
         this.canceledLines = Collections.unmodifiableSet(validLines);
+    }
+
+    boolean canMark(String today) {
+        return dailyDay != null && dailyDay.compareTo(today) < 0 && !prediction(receipt).isEmpty();
     }
 
     /** A printable item has a quantity, display name, and trailing price. */
@@ -36,6 +51,14 @@ final class ReceiptArchiveRecord {
         String itemWithPrice = trimmed.substring(4).trim();
         int splitAt = itemWithPrice.lastIndexOf(' ');
         return splitAt > 0 ? itemWithPrice.substring(0, splitAt).trim() : "";
+    }
+
+    static boolean isAnswer(String receipt) {
+        return AppLanguage.contains(receipt, "/ ОТВЕТ");
+    }
+
+    static boolean isPredictionHeader(String line) {
+        return AppLanguage.startsWith(line, "ПРЕДСКАЗАНИЕ:") || AppLanguage.startsWith(line, "ОТВЕТ:");
     }
 
     static String prediction(String receipt) {
@@ -49,7 +72,7 @@ final class ReceiptArchiveRecord {
                 if (prediction.length() > 0) prediction.append(' ');
                 prediction.append(trimmed);
             }
-            if (AppLanguage.startsWith(trimmed, "ПРЕДСКАЗАНИЕ:")) collecting = true;
+            if (isPredictionHeader(trimmed)) collecting = true;
         }
         return prediction.toString();
     }
@@ -80,7 +103,8 @@ final class ReceiptArchiveRecord {
                     .digest(receipt.getBytes(StandardCharsets.UTF_8));
             StringBuilder id = new StringBuilder(64);
             for (byte value : digest) {
-                id.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+                id.append(Character.forDigit((value & 0xff) >>> 4, 16));
+                id.append(Character.forDigit(value & 15, 16));
             }
             return id.toString();
         } catch (NoSuchAlgorithmException impossible) {
