@@ -36,7 +36,7 @@ public class ReceiptArchiveUiTest extends ActivityInstrumentationTestCase2<MainA
         super.setUp();
         activity = getActivity();
         preferences = activity.getSharedPreferences("archive-ui-tests-" + getName(), Context.MODE_PRIVATE);
-        preferences.edit().clear().commit();
+        preferences.edit().clear().putString(AppLanguage.PREFERENCE, "ru").commit();
         store = new ReceiptArchiveStore(preferences);
         getInstrumentation().runOnMainSync(() -> {
             setField("prefs", preferences);
