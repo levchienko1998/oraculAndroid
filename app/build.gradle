@@ -23,6 +23,14 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // The widget follows the in-app language even if it differs from the phone's.
+    // Include its small set of localized strings in every offline installation.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     tasks.withType(JavaCompile).configureEach {
         options.encoding = "UTF-8"
     }

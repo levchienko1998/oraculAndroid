@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Фіскальний Оракул</string>
+    <string name="widget_name">Передбачення дня</string>
+    <string name="widget_hint">Пробий чек дня, щоб побачити тут своє передбачення.</string>
 </resources>

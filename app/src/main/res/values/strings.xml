@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Fiscal Oracle</string>
+    <string name="widget_name">Today’s forecast</string>
+    <string name="widget_hint">Print today’s receipt to see your forecast here.</string>
 </resources>

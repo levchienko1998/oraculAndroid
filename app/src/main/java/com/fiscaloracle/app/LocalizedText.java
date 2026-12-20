@@ -65,6 +65,20 @@ final class LocalizedText {
         add("[ИНФОРМАЦИЯ НЕ ГОТОВА]", "[INFORMATION NOT READY]", "[ІНФОРМАЦІЯ НЕ ГОТОВА]");
         add("Архив чеков", "Receipt archive", "Архів чеків");
         add("Настройки", "Settings", "Налаштування");
+        add("Ежедневное напоминание", "Daily reminder", "Щоденне нагадування");
+        add("Время", "Time", "Час");
+        add("Уведомления отключены · Настройки Android", "Notifications off · Android settings", "Сповіщення вимкнено · Налаштування Android");
+        add("Местное время. Android может доставить уведомление чуть позже.",
+                "Local time. Android may deliver the reminder a little later.",
+                "Місцевий час. Android може доставити нагадування трохи пізніше.");
+        add("ВИДЖЕТ", "WIDGET", "ВІДЖЕТ");
+        add("Добавь виджет на главный экран. После печати он покажет предсказание из чека дня.",
+                "Add the widget to your home screen. Once you print your daily receipt, its forecast will appear there.",
+                "Додай віджет на головний екран. Після друку він покаже передбачення з чека дня.");
+        add("Чек дня", "Daily receipt", "Чек дня");
+        add("Касса открыта. Загляни за предсказанием дня.",
+                "The register is open. Stop by for today’s forecast.",
+                "Каса відкрита. Зазирни за передбаченням дня.");
         add("ФИСКАЛЬНЫЙ ОРАКУЛ", "FISCAL ORACLE", "ФІСКАЛЬНИЙ ОРАКУЛ");
         add("ТЕРМИНАЛ ПРЕДСКАЗАНИЙ", "FORECAST TERMINAL", "ТЕРМІНАЛ ПЕРЕДБАЧЕНЬ");
         add("ОТОРВАТЬ ЧЕК  →", "TEAR OFF RECEIPT  →", "ВІДІРВАТИ ЧЕК  →");
@@ -72,6 +86,13 @@ final class LocalizedText {
         add("Пробить чек дня", "Print daily receipt", "Пробити чек дня");
         add("ОХРАНА, ОТМЕНА!", "SECURITY, CANCEL IT!", "ОХОРОНО, СКАСУВАННЯ!");
         add("Поделиться чеком", "Share receipt", "Поділитися чеком");
+        add("Предпросмотр", "Preview", "Попередній перегляд");
+        add("Чек", "Receipt", "Чек");
+        add("Квадрат", "Square", "Квадрат");
+        add("Сторис", "Story", "Сторіс");
+        add("Предсказание", "Forecast", "Передбачення");
+        add("Позиция", "Item", "Позиція");
+        add("Выбрать строку", "Choose a line", "Вибрати рядок");
         add("Пробить еще чек", "Print another receipt", "Пробити ще чек");
         add("печатаю чек дня", "printing daily receipt", "друкую чек дня");
         add("касса выдала еще один чек", "the register issued another receipt", "каса видала ще один чек");
@@ -132,6 +153,29 @@ final class LocalizedText {
         add("ЯЗЫК", "LANGUAGE", "МОВА");
         add("Системный", "System", "Системна");
         add("Язык новых чеков и интерфейса. Сохраненные чеки не изменятся.", "Language of new receipts and the interface. Saved receipts will not change.", "Мова нових чеків та інтерфейсу. Збережені чеки не зміняться.");
+        add("Тема чека", "Receipt theme", "Тема чека");
+        add("Тема:", "Theme:", "Тема:");
+        add("Авто", "Auto", "Авто");
+        add("Тема дня", "Theme of the day", "Тема дня");
+        add("Игры", "Gaming", "Ігри");
+        add("Офис", "Office", "Офіс");
+        add("Школа", "School", "Школа");
+        add("Студенчество", "Student life", "Студентство");
+        add("Режим поддержки", "Support mode", "Режим підтримки");
+        add("Только для новых чеков. В режиме поддержки — добрые товары и предсказания без редких чеков и рекомендаций.",
+                "New receipts only. Support mode uses positive items and forecasts, without rare receipts or recommendations.",
+                "Лише для нових чеків. У режимі підтримки — добрі товари й передбачення без рідкісних чеків і рекомендацій.");
+        add("Касса добрых мелочей", "Little Kindnesses", "Каса добрих дрібниць");
+        add("Друг на смене", "A friend on duty", "Друг на зміні");
+        add("один шаг за раз", "one step at a time", "один крок за раз");
+        add("ОПЛАТА: не требуется", "PAYMENT: not required", "ОПЛАТА: не потрібна");
+        add("Можно идти в своём темпе.", "Go at your own pace.", "Можна йти у своєму темпі.");
+        add("Минута для себя", "A moment for yourself", "Хвилина для себе");
+        add("Тёплый разговор", "A warm conversation", "Тепла розмова");
+        add("Лишняя минутка отдыха", "An extra minute of rest", "Зайва хвилина відпочинку");
+        add("Доброе слово", "A kind word", "Добре слово");
+        add("Небольшой шаг сегодня тоже считается.", "Even a small step counts today.", "Сьогодні навіть маленький крок має значення.");
+        add("Пауза — тоже часть пути.", "Taking a break is part of the journey.", "Пауза — теж частина шляху.");
         add("ВИБРАЦИЯ КЛАВИШ", "KEY HAPTICS", "ВІБРАЦІЯ КЛАВІШ");
         add("ЗВУК ПРИНТЕРА", "PRINTER SOUND", "ЗВУК ПРИНТЕРА");
         add("ДОПТОВАРЫ В ЧЕКЕ", "RECEIPT RECOMMENDATIONS", "ДОДАТКОВІ ТОВАРИ В ЧЕКУ");
@@ -145,16 +189,16 @@ final class LocalizedText {
         add("СБРОС ПРЕДПОЧТЕНИЙ", "RESET PREFERENCES", "СКИДАННЯ ВПОДОБАНЬ");
         add("Забыть выбранные и отмененные товары, любимые темы и недавние фразы? Архив останется на месте.", "Forget selected and canceled items, favorite themes and recent phrases? The archive will stay intact.", "Забути обрані та скасовані товари, улюблені теми й недавні фрази? Архів залишиться на місці.");
         add("СБРОСИТЬ", "RESET", "СКИНУТИ");
-        add("ОЧИСТИТЬ АРХИВ И РЕЕСТР", "CLEAR ARCHIVE AND REGISTRY", "ОЧИСТИТИ АРХІВ І РЕЄСТР");
+        add("ОЧИСТИТЬ АРХИВ И КОЛЛЕКЦИЮ", "CLEAR ARCHIVE AND COLLECTION", "ОЧИСТИТИ АРХІВ І КОЛЕКЦІЮ");
         add("ОЧИСТКА КАССЫ", "CLEAR REGISTER", "ОЧИЩЕННЯ КАСИ");
-        add("Удалить все сохраненные чеки, включая избранное, и прогресс реестра аномалий? Отменить эту операцию нельзя.", "Delete all saved receipts, including favorites, and anomaly registry progress? This cannot be undone.", "Видалити всі збережені чеки, включно з обраними, і прогрес реєстру аномалій? Цю дію неможливо скасувати.");
+        add("Удалить все чеки, включая избранное, а также коллекцию аномалий и значки? Это действие нельзя отменить.", "Delete all receipts, including favorites, your anomaly collection and badges? This cannot be undone.", "Видалити всі чеки, включно з обраними, а також колекцію аномалій і значки? Цю дію неможливо скасувати.");
         add("ОЧИСТИТЬ", "CLEAR", "ОЧИСТИТИ");
         add("ДАННЫЕ ХРАНЯТСЯ ТОЛЬКО НА ЭТОМ УСТРОЙСТВЕ", "DATA STAYS ON THIS DEVICE ONLY", "ДАНІ ЗБЕРІГАЮТЬСЯ ЛИШЕ НА ЦЬОМУ ПРИСТРОЇ");
         add("ГОТОВО", "DONE", "ГОТОВО");
         add("ТРЕБУЕТСЯ ПОДТВЕРЖДЕНИЕ", "CONFIRMATION REQUIRED", "ПОТРІБНЕ ПІДТВЕРДЖЕННЯ");
         add("ОТМЕНА", "CANCEL", "СКАСУВАТИ");
         add("Предпочтения кассы сброшены", "Register preferences reset", "Уподобання каси скинуто");
-        add("Архив и реестр очищены", "Archive and registry cleared", "Архів і реєстр очищено");
+        add("Архив и коллекция очищены", "Archive and collection cleared", "Архів і колекцію очищено");
         add("Сначала пробей чек", "Print a receipt first", "Спочатку пробий чек");
         add("Охране нечего отменять", "Nothing for security to cancel", "Охороні нічого скасовувати");
         add("СЛУЖЕБНАЯ ОПЕРАЦИЯ", "SERVICE OPERATION", "СЛУЖБОВА ОПЕРАЦІЯ");
@@ -172,9 +216,15 @@ final class LocalizedText {
         add("Архив пока пуст. Пробейте первый чек.", "The archive is empty. Print your first receipt.", "Архів поки порожній. Пробийте перший чек.");
         add("Чеки не найдены. Измените поиск или фильтры.", "No receipts found. Change your search or filters.", "Чеків не знайдено. Змініть пошук або фільтри.");
         add("Показать ещё", "Show more", "Показати ще");
-        add("РЕЕСТР АНОМАЛИЙ", "ANOMALY REGISTRY", "РЕЄСТР АНОМАЛІЙ");
-        add("найдено:", "found:", "знайдено:");
-        add("не обнаружено", "not discovered", "не знайдено");
+        add("Коллекция аномалий", "Anomaly collection", "Колекція аномалій");
+        add("Каждый новый тип редкого чека открывает значок. Выберите один для своего терминала.", "Each new type of rare receipt unlocks a badge. Choose one for your terminal.", "Кожен новий тип рідкісного чека відкриває значок. Виберіть один для свого термінала.");
+        add("Коллекция собрана! Выберите значок для своего терминала.", "Collection complete! Choose a badge for your terminal.", "Колекцію зібрано! Виберіть значок для свого термінала.");
+        add("Пока не найдено", "Not discovered yet", "Ще не знайдено");
+        add("Выбрать значок", "Use badge", "Вибрати значок");
+        add("На терминале", "On terminal", "На терміналі");
+        add("Снять значок", "Remove badge", "Зняти значок");
+        add("Открыть последний чек", "Open latest receipt", "Відкрити останній чек");
+        add("Последняя находка:", "Last found:", "Остання знахідка:");
         add("СТОРНО:", "VOIDED:", "СТОРНО:");
         add("поз. · изменения сохранены", "items · changes saved", "поз. · зміни збережено");
         add("★ В избранном", "★ Favorite", "★ В обраному");

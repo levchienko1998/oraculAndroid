@@ -29,6 +29,31 @@ final class ReceiptArchiveRecord {
         this.canceledLines = Collections.unmodifiableSet(validLines);
     }
 
+    /** A printable item has a quantity, display name, and trailing price. */
+    static String itemDisplayName(String rawLine) {
+        String trimmed = rawLine.trim();
+        if (!trimmed.startsWith("1 x ")) return "";
+        String itemWithPrice = trimmed.substring(4).trim();
+        int splitAt = itemWithPrice.lastIndexOf(' ');
+        return splitAt > 0 ? itemWithPrice.substring(0, splitAt).trim() : "";
+    }
+
+    static String prediction(String receipt) {
+        StringBuilder prediction = new StringBuilder();
+        boolean collecting = false;
+        for (String line : receipt.split("\n")) {
+            String trimmed = line.trim();
+            if (collecting) {
+                if (trimmed.isEmpty() || AppLanguage.startsWith(trimmed, "Спасибо")
+                        || trimmed.startsWith("QR:")) break;
+                if (prediction.length() > 0) prediction.append(' ');
+                prediction.append(trimmed);
+            }
+            if (AppLanguage.startsWith(trimmed, "ПРЕДСКАЗАНИЕ:")) collecting = true;
+        }
+        return prediction.toString();
+    }
+
     String shareText() {
         String[] lines = receipt.split("\n", -1);
         String canceledLabel = AppLanguage.forReceipt(receipt).text("[СТОРНО]");

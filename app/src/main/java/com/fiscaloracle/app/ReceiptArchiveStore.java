@@ -1,5 +1,6 @@
 package com.fiscaloracle.app;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.json.JSONArray;
@@ -7,17 +8,38 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** Keeps the original string-array format readable, with additive per-receipt metadata. */
 final class ReceiptArchiveStore {
     static final String HISTORY = "history";
     static final String METADATA = "archive_metadata_v1";
+    static final String LAST_DAY = "last_day";
+    static final String LAST_RECEIPT = "last_receipt";
     private final SharedPreferences preferences;
+
+    static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences("fiscal_oracle", Context.MODE_PRIVATE);
+    }
+
+    static String todayKey() {
+        return dayKey(System.currentTimeMillis());
+    }
+
+    static String dayKey(long instant) {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date(instant));
+    }
+
+    static String dailyReceipt(SharedPreferences prefs, String today) {
+        return today.equals(prefs.getString(LAST_DAY, "")) ? prefs.getString(LAST_RECEIPT, "") : "";
+    }
 
     ReceiptArchiveStore(SharedPreferences preferences) {
         this.preferences = preferences;
@@ -50,7 +72,7 @@ final class ReceiptArchiveStore {
         }
         SharedPreferences.Editor editor = preferences.edit().putString(HISTORY, updated.toString());
         if (dailyKey != null) {
-            editor.putString("last_day", dailyKey).putString("last_receipt", receipt);
+            editor.putString(LAST_DAY, dailyKey).putString(LAST_RECEIPT, receipt);
         }
         persist(editor);
     }

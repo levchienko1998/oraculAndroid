@@ -1,9 +1,16 @@
 package com.fiscaloracle.app;
 
+import android.app.AlertDialog;
+import android.app.Instrumentation;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.BitmapDrawable;
+import android.net.Uri;
+import android.os.SystemClock;
 import android.test.ActivityInstrumentationTestCase2;
 import android.test.UiThreadTest;
 import android.view.View;
@@ -11,13 +18,17 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /** UI/rendering regressions use a separate preferences file, never the user's archive. */
 @SuppressWarnings("deprecation")
@@ -128,6 +139,118 @@ public class ReceiptArchiveUiTest extends ActivityInstrumentationTestCase2<MainA
         } finally {
             original.recycle();
             canceled.recycle();
+        }
+    }
+
+    @UiThreadTest
+    public void testArchiveShareKeepsFullForecastAndCanceledDuplicateWithoutEditingReceipt() throws Exception {
+        String first = "Візьми паузу, зазирни у вікно й відклади справи на декілька хвилин.";
+        String last = "Найважливіше дочекається тебе після невеликої прогулянки в парку.";
+        String archived = "КРАМНИЦЯ\nЧЕК № 1234 / ДЕНЬ\n1 x Кава 0.00\n1 x Кава 0.00\n"
+                + "ПЕРЕДБАЧЕННЯ:\n" + first + "\n" + last + "\n\nQR: 123\n";
+        preferences.edit().putString(AppLanguage.PREFERENCE, "en").commit();
+        store.add(archived, null);
+        store.cancel(archived, 3);
+        setField("currentReceipt", RECEIPT);
+        View archive = (View) invoke("createHistoryView", new Class<?>[]{List.class, Runnable.class},
+                Collections.emptyList(), (Runnable) () -> {});
+        Map<String, ?> before = preferences.getAll();
+        findText(archive, "Share").performClick();
+        SharePreviewDialog dialog = (SharePreviewDialog) getField("sharePreview");
+        View root = dialog.getWindow().getDecorView();
+        ImageView preview = findType(root, ImageView.class);
+        assertTrue(findText(root, "Receipt").isSelected());
+        assertEquals(store.record(archived).shareText(), preview.getContentDescription());
+        findText(root, "Square").performClick();
+        assertEquals(first + " " + last, preview.getContentDescription());
+        assertEquals(1080, ((BitmapDrawable) preview.getDrawable()).getBitmap().getHeight());
+        findText(root, "Forecast  ▾").performClick();
+        Field field = SharePreviewDialog.class.getDeclaredField("picker");
+        field.setAccessible(true);
+        ListView options = ((AlertDialog) field.get(dialog)).getListView();
+        assertEquals("1. Кава", options.getItemAtPosition(1));
+        assertEquals("2. [CANCELED] Кава", options.getItemAtPosition(2));
+        options.performItemClick(options.getAdapter().getView(2, null, options), 2, 2);
+        findText(root, "Story").performClick();
+        assertEquals("[СКАСОВАНО] Кава", preview.getContentDescription());
+        assertEquals(1920, ((BitmapDrawable) preview.getDrawable()).getBitmap().getHeight());
+        findText(root, "Close").performClick();
+        assertFalse(dialog.isShowing());
+        assertEquals(RECEIPT, getField("currentReceipt"));
+        assertEquals(before, preferences.getAll());
+    }
+
+    @UiThreadTest
+    public void testPreviewPngMatchesProviderAndFallbackSharesSelectedTextOnly() throws Exception {
+        store.add(RECEIPT, null);
+        setField("currentReceipt", RECEIPT);
+        invoke("shareReceipt", new Class<?>[0]);
+        SharePreviewDialog dialog = (SharePreviewDialog) getField("sharePreview");
+        View root = dialog.getWindow().getDecorView();
+        ImageView preview = findType(root, ImageView.class);
+        Bitmap full = ((BitmapDrawable) preview.getDrawable()).getBitmap();
+        assertEquals(RECEIPT, preview.getContentDescription());
+        Uri original = (Uri) invoke("createShareImage", new Class<?>[]{Bitmap.class}, full);
+        findText(root, "Квадрат").performClick();
+        Bitmap image = ((BitmapDrawable) preview.getDrawable()).getBitmap();
+        String text = preview.getContentDescription().toString();
+        assertEquals("Кофе", text);
+        Uri card = (Uri) invoke("createShareImage", new Class<?>[]{Bitmap.class}, image);
+        assertFalse(original.equals(card));
+        assertEquals("content", card.getScheme());
+        assertEquals("image/png", activity.getContentResolver().getType(card));
+        checkExport(original, full);
+        checkExport(card, image);
+        Intent intent = MainActivity.shareIntent(AppLanguage.RUSSIAN, text, card);
+        assertEquals("image/png", intent.getType());
+        assertTrue(intent.getClipData().getDescription().hasMimeType("image/png"));
+        assertEquals(card, intent.getClipData().getItemAt(0).getUri());
+        assertEquals(card, intent.getParcelableExtra(Intent.EXTRA_STREAM));
+        assertTrue((intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
+        assertEquals("Кофе", intent.getStringExtra(Intent.EXTRA_TEXT));
+        Intent fallback = MainActivity.shareIntent(AppLanguage.RUSSIAN, text, null);
+        assertEquals("text/plain", fallback.getType());
+        assertFalse(fallback.hasExtra(Intent.EXTRA_STREAM));
+        assertNull(fallback.getClipData());
+        assertEquals("Кофе", fallback.getStringExtra(Intent.EXTRA_TEXT));
+        dialog.cancel();
+        assertEquals(0, preferences.getInt("share_count", 0));
+    }
+
+    private void checkExport(Uri uri, Bitmap expected) throws Exception {
+        try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
+            Bitmap decoded = BitmapFactory.decodeStream(input);
+            assertNotNull(decoded);
+            try { assertTrue(expected.sameAs(decoded)); }
+            finally { decoded.recycle(); }
+        }
+    }
+
+    public void testExplicitShareOpensOneChooserAndRecordsOneAttempt() throws Throwable {
+        Instrumentation.ActivityMonitor chooser = getInstrumentation().addMonitor(
+                new IntentFilter(Intent.ACTION_CHOOSER), null, true);
+        try {
+            runTestOnUiThread(() -> {
+                try {
+                    setField("currentReceipt", RECEIPT);
+                    invoke("shareReceipt", new Class<?>[0]);
+                    SharePreviewDialog dialog = (SharePreviewDialog) getField("sharePreview");
+                    View root = dialog.getWindow().getDecorView();
+                    findText(root, "Сторис").performClick();
+                    assertEquals(0, preferences.getInt("share_count", 0));
+                    TextView share = findText(root, "Поделиться");
+                    share.performClick();
+                    share.performClick();
+                    assertFalse(share.isEnabled());
+                } catch (Exception error) { throw new AssertionError(error); }
+            });
+            long deadline = SystemClock.uptimeMillis() + 5000;
+            while (chooser.getHits() == 0 && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20);
+            getInstrumentation().waitForIdleSync();
+            assertEquals(1, chooser.getHits());
+            assertEquals(1, preferences.getInt("share_count", 0));
+        } finally {
+            getInstrumentation().removeMonitor(chooser);
         }
     }
 

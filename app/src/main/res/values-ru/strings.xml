@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Фискальный Оракул</string>
+    <string name="widget_name">Предсказание дня</string>
+    <string name="widget_hint">Пробей чек дня, чтобы увидеть здесь своё предсказание.</string>
 </resources>
