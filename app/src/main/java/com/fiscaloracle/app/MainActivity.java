@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private static final String KEY_LIKED_ITEMS = "liked_items";
     private static final String KEY_RECENT_THEMES = "recent_themes";
     private static final String KEY_RECENT_PREDICTIONS = "recent_predictions";
+    private static final String KEY_RECENT_WISHES = "recent_wishes";
     private static final String KEY_RECENT_RARE_TYPES = "recent_rare_types";
     private static final String KEY_RECENT_RARE_PREDICTIONS_PREFIX = "recent_rare_predictions_";
     private static final String KEY_DAILY_RECEIPT_COUNT = "daily_receipt_count";
@@ -145,6 +146,13 @@ public class MainActivity extends Activity {
     private ReceiptCanvasView receiptView;
     private TextView statusText;
     private TextView printerLabel;
+    private LinearLayout terminalRoot;
+    private TextView terminalTitle;
+    private FrameLayout printer;
+    private View garland;
+    private FateStore displayedStore;
+    private Button wishButton;
+    private AlertDialog invitation;
     private Button visibleThemeButton;
     private Runnable refreshDailySettings;
     private ScrollView receiptScroll;
@@ -475,6 +483,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         if (!DailyReminder.OPEN_DAILY.equals(intent.getAction())) return;
         if (askDialog != null) askDialog.dismiss();
+        if (invitation != null) invitation.dismiss();
         settlePrinter();
         receiptView.resetReceiptInteractions();
         restoreTodayReceipt();
@@ -495,6 +504,7 @@ public class MainActivity extends Activity {
         if (archiveTransfer != null) archiveTransfer.dismiss();
         if (historyDialog != null) historyDialog.dismiss();
         if (askDialog != null) askDialog.dismiss();
+        if (invitation != null) invitation.dismiss();
         if (outcomeDialog != null) outcomeDialog.dismiss();
         if (shiftReportDialog != null) shiftReportDialog.dismiss();
         if (sharePreview != null) sharePreview.dismiss();
@@ -584,10 +594,11 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
+        terminalRoot = root;
+        displayedStore = null;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setPadding(dp(10), dp(4), dp(10), dp(10));
-        root.setBackgroundColor(COLOR_BG);
 
         FrameLayout topControls = new FrameLayout(this);
         LinearLayout.LayoutParams topControlsParams = new LinearLayout.LayoutParams(
@@ -634,6 +645,16 @@ public class MainActivity extends Activity {
         );
         topControls.addView(settingsButton, settingsParams);
 
+        wishButton = makeButton("", FateStore.NEW_YEAR.ink, NewYearLights.GOLD);
+        wishButton.setTextSize(14);
+        wishButton.setOnClickListener(view -> {
+            if (FateStore.selected(prefs) == FateStore.NEW_YEAR) printWishReceipt();
+            else showShopInvitation();
+        });
+        FrameLayout.LayoutParams wishParams = new FrameLayout.LayoutParams(-2, dp(42), Gravity.CENTER);
+        wishParams.setMargins(dp(50), 0, dp(50), 0);
+        topControls.addView(wishButton, wishParams);
+
         LinearLayout brand = new LinearLayout(this);
         brand.setGravity(Gravity.CENTER);
         brand.setMinimumHeight(dp(34));
@@ -643,8 +664,8 @@ public class MainActivity extends Activity {
         root.addView(brand, titleParams);
 
         TextView title = new TextView(this);
+        terminalTitle = title;
         title.setText(t("ФИСКАЛЬНЫЙ ОРАКУЛ"));
-        title.setTextColor(Color.WHITE);
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setGravity(Gravity.CENTER);
@@ -667,14 +688,20 @@ public class MainActivity extends Activity {
         statusParams.setMargins(0, 0, 0, dp(8));
         root.addView(statusText, statusParams);
 
-        FrameLayout printer = new FrameLayout(this);
-        printer.setBackground(rounded(COLOR_PANEL, 8, Color.rgb(64, 58, 52), 1));
+        printer = new FrameLayout(this);
         LinearLayout.LayoutParams printerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(50)
         );
         printerParams.setMargins(0, 0, 0, dp(10));
         root.addView(printer, printerParams);
+
+        garland = new View(this) {
+            @Override protected void onDraw(Canvas canvas) {
+                NewYearLights.draw(canvas, getWidth(), getHeight());
+            }
+        };
+        printer.addView(garland, new FrameLayout.LayoutParams(-1, dp(15)));
 
         printerLabel = new TextView(this);
         printerLabel.setTextColor(Color.WHITE);
@@ -700,7 +727,6 @@ public class MainActivity extends Activity {
         receiptScroll.setFillViewport(true);
         receiptScroll.setClipToOutline(false);
         receiptScroll.setClipToPadding(false);
-        receiptScroll.setBackground(rounded(COLOR_BG, 6, Color.rgb(64, 58, 52), 1));
         LinearLayout.LayoutParams receiptParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -741,12 +767,6 @@ public class MainActivity extends Activity {
         receiptActions.setOrientation(LinearLayout.HORIZONTAL);
         receiptActions.setGravity(Gravity.CENTER_VERTICAL);
         receiptActions.setPadding(dp(4), dp(4), dp(4), dp(4));
-        receiptActions.setBackground(rounded(
-                Color.rgb(30, 29, 27),
-                8,
-                Color.rgb(83, 79, 71),
-                1
-        ));
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(60)
@@ -853,6 +873,10 @@ public class MainActivity extends Activity {
                 topPadding = Math.max(baseTop, dp(8));
             }
 
+            // The optional center key needs to clear a notch as well as the two corner controls.
+            if (wishButton.getVisibility() == View.VISIBLE && cutoutBottom > 0) {
+                topPadding = Math.max(topPadding, cutoutBottom + dp(2));
+            }
             bandHeight = Math.max(bandHeight, cutoutBottom + dp(6) - topPadding);
             root.setPadding(baseHorizontal, topPadding, baseHorizontal, baseBottom);
             topControls.setPadding(leftControlPadding, 0, rightControlPadding, 0);
@@ -907,6 +931,29 @@ public class MainActivity extends Activity {
         printReceipt(receipt, t("печатаю чек дня"));
     }
 
+    private void showShopInvitation() {
+        if (isPrinting || isTearing || invitation != null || !NewYear.shouldInvite(prefs, Calendar.getInstance())) return;
+        invitation = new AlertDialog.Builder(this)
+                .setTitle(FateStore.NEW_YEAR.title(language()))
+                .setMessage(t("Праздничная касса, новые товары и отдельный чек желаний. Сменить магазин можно в настройках."))
+                .setPositiveButton(t("Выбрать"), (dialog, which) -> chooseStore(FateStore.NEW_YEAR))
+                .setNegativeButton(t("Не сейчас"), (dialog, which) -> dismissInvitation())
+                .setOnCancelListener(dialog -> dismissInvitation())
+                .setOnDismissListener(dialog -> invitation = null)
+                .show();
+    }
+
+    private void dismissInvitation() {
+        NewYear.dismiss(prefs, Calendar.getInstance());
+        updateButtons();
+    }
+
+    private void chooseStore(FateStore store) {
+        prefs.edit().putString(FateStore.PREFERENCE, store.key).apply();
+        dismissInvitation();
+        if (currentReceipt.isEmpty()) receiptView.setReceipt(blankReceipt());
+    }
+
     private void showAskDialog() {
         if (isPrinting || isTearing || askDialog != null) return;
         askDialog = new AlertDialog.Builder(this)
@@ -953,6 +1000,38 @@ public class MainActivity extends Activity {
         String receipt = generateReceipt(false);
         if (!saveToArchive(receipt, null)) return;
         printReceipt(receipt, t("касса выдала еще один чек"));
+    }
+
+    private void printWishReceipt() {
+        if (isPrinting || isTearing || FateStore.selected(prefs) != FateStore.NEW_YEAR) return;
+        String receipt = generateWishReceipt();
+        if (!saveToArchive(receipt, null)) return;
+        recordReceiptGenerated(false, null, null);
+        printReceipt(receipt, t("Чек желаний"));
+    }
+
+    private String generateWishReceipt() {
+        NewYear seasonal = content.newYear;
+        List<String> items = new ArrayList<>();
+        List<String> recent = readRecent(KEY_RECENT_ITEMS);
+        List<String> returned = readRecent(KEY_RETURNED_ITEMS);
+        List<String> liked = readRecent(KEY_LIKED_ITEMS);
+        for (int i = 0; i < NewYear.ITEM_COUNT; i++) {
+            items.add(pickItemByDynamicWeight(seasonal.items, items, recent, returned, liked));
+        }
+        rememberRecentItems(items);
+        String wish = pickAvoidingRecent(seasonal.wishes, KEY_RECENT_WISHES,
+                Math.min(RECENT_PREDICTION_LIMIT, seasonal.wishes.length - 1));
+        StringBuilder receipt = new StringBuilder();
+        FateStore.NEW_YEAR.appendHeader(receipt, language(), t("Чек желаний"), "",
+                1000 + random.nextInt(9000), t("БОНУС"), formatDate(new Date()));
+        appendItems(receipt, items, NewYear.ITEM_COUNT, "0.00");
+        receipt.append("------------------------------\n")
+                .append(t("ИТОГО: одно заветное желание\n"))
+                .append(t("ОПЛАТА: искра надежды\n\n"))
+                .append(t("ПРЕДСКАЗАНИЕ:\n")).append(wish).append("\n\n")
+                .append(t("Загадай желание и сохрани чек."));
+        return FateStore.NEW_YEAR.finish(receipt, language());
     }
 
     private void printReceipt(String receipt, String status) {
@@ -1176,11 +1255,12 @@ public class MainActivity extends Activity {
         int checkNo = 1000 + random.nextInt(9000);
         String date = formatDate(new Date());
 
+        FateStore store = FateStore.selected(prefs);
+        boolean festiveItem = store == FateStore.NEW_YEAR && !support && ReceiptTheme.selected(prefs) == ReceiptTheme.AUTO;
         int itemCount = 4 + random.nextInt(2);
-        List<String> items = shuffledItems(probeTheme, theme, itemCount);
+        List<String> items = shuffledItems(probeTheme, theme, itemCount, festiveItem);
 
         StringBuilder receipt = new StringBuilder();
-        FateStore store = FateStore.selected(prefs);
         store.appendHeader(receipt, language(), shop, cashier, checkNo, daily ? t("ДЕНЬ") : t("БОНУС"), date);
         appendItems(receipt, items, itemCount, "0.00");
 
@@ -1404,10 +1484,18 @@ public class MainActivity extends Activity {
     }
 
     private List<String> shuffledItems(ContentTheme probeTheme, ContentTheme theme, int displayCount) {
+        return shuffledItems(probeTheme, theme, displayCount, false);
+    }
+
+    private List<String> shuffledItems(ContentTheme probeTheme, ContentTheme theme, int displayCount,
+                                       boolean festiveItem) {
         List<String> items = new ArrayList<>();
         List<String> recentItems = readRecent(KEY_RECENT_ITEMS);
         List<String> returnedItems = readRecent(KEY_RETURNED_ITEMS);
         List<String> likedItems = readRecent(KEY_LIKED_ITEMS);
+        if (festiveItem) {
+            items.add(pickItemByDynamicWeight(content.newYear.items, items, recentItems, returnedItems, likedItems));
+        }
         boolean support = supportMode();
         String probeItem = theme == null && !support
                 ? pickThemeProbeItem(probeTheme, recentItems, returnedItems) : null;
@@ -1898,8 +1986,8 @@ public class MainActivity extends Activity {
     private void recordShareAttempt(String receipt) {
         SharedPreferences.Editor editor = prefs.edit();
         increment(editor, KEY_SHARE_COUNT);
-        if (ReceiptArchiveRecord.isAnswer(receipt)) {
-            // An answer isn't feedback on the themes or tone of ordinary receipts.
+        if (ReceiptArchiveRecord.isAnswer(receipt) || NewYear.isWish(receipt)) {
+            // These special documents aren't feedback on the themes or tone of ordinary receipts.
             editor.apply();
             return;
         }
@@ -2090,7 +2178,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshReceiptExtras(boolean scrollToExtras) {
-        if (currentReceipt.isEmpty() || ReceiptArchiveRecord.isAnswer(currentReceipt)
+        if (currentReceipt.isEmpty() || ReceiptArchiveRecord.isAnswer(currentReceipt) || NewYear.isWish(currentReceipt)
                 || supportMode() || !prefs.getBoolean(KEY_SHOW_OFFERS, true)) {
             receiptView.setReceiptExtras(Collections.emptyList(), false);
             return;
@@ -2108,7 +2196,9 @@ public class MainActivity extends Activity {
 
     private void updatePrinterLabel() {
         ContentTheme theme = selectedTheme();
-        String title = supportMode() ? t("Режим поддержки") : t("ТЕРМИНАЛ ПРЕДСКАЗАНИЙ");
+        String title = supportMode() ? t("Режим поддержки")
+                : FateStore.selected(prefs) == FateStore.NEW_YEAR ? FateStore.NEW_YEAR.title(language())
+                : t("ТЕРМИНАЛ ПРЕДСКАЗАНИЙ");
         if (theme != null) {
             String name = ReceiptTheme.fromKey(theme.key).label(language());
             title = supportMode() ? name + " · " + title : name;
@@ -2163,7 +2253,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton(t("Выбрать"), (dialog, which) -> {
                     View choice = choices.findViewById(choices.getCheckedRadioButtonId());
                     FateStore store = (FateStore) choice.getTag();
-                    prefs.edit().putString(FateStore.PREFERENCE, store.key).apply();
+                    chooseStore(store);
                     button.setText(storeButtonTitle());
                 })
                 .create();
@@ -2674,6 +2764,7 @@ public class MainActivity extends Activity {
                 .remove(KEY_LIKED_ITEMS)
                 .remove(KEY_RECENT_THEMES)
                 .remove(KEY_RECENT_PREDICTIONS)
+                .remove(KEY_RECENT_WISHES)
                 .remove(KEY_RECENT_RARE_TYPES)
                 .remove(KEY_SHARE_COUNT)
                 .remove(KEY_RARE_SHARE_COUNT);
@@ -3678,9 +3769,10 @@ public class MainActivity extends Activity {
         canvas.scale(imageScale, imageScale);
 
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(COLOR_BG);
+        paint.setColor(store == FateStore.NEW_YEAR ? NewYearLights.BACKDROP : COLOR_BG);
         canvas.drawRect(0, 0, imageWidth, imageHeight, paint);
         drawBackgroundGrain(canvas, imageWidth, imageHeight, receipt.hashCode());
+        if (store == FateStore.NEW_YEAR) NewYearLights.draw(canvas, imageWidth, outerMargin * .85f);
 
         int paperLeft = outerMargin;
         int paperTop = outerMargin;
@@ -4059,13 +4151,15 @@ public class MainActivity extends Activity {
     }
 
     private String blankReceipt() {
+        String heading = FateStore.selected(prefs) == FateStore.NEW_YEAR
+                ? FateStore.NEW_YEAR.title(language()) + "\n" : t("ООО \"Случайность и Партнеры\"\n");
         if (isDailyDone()) {
-            return t("ООО \"Случайность и Партнеры\"\n")
+            return heading
                     + t("ЧЕК СОХРАНЕН В АРХИВЕ\n\n")
                     + t("Открой чек дня или пробей дополнительный.\n")
                     + t("Отрыв бумаги не удаляет сохраненный чек.");
         }
-        return t("ООО \"Случайность и Партнеры\"\n")
+        return heading
                 + t("КАССА ОТКРЫТА\n\n")
                 + t("ЧЕК ДНЯ: не пробит\n")
                 + t("ИТОГО: ожидает странностей\n\n")
@@ -4073,15 +4167,51 @@ public class MainActivity extends Activity {
                 + t("нажми кнопку, и бумага сама все расскажет");
     }
 
+    private void updateShopControls(boolean enabled) {
+        FateStore store = FateStore.selected(prefs);
+        boolean festive = store == FateStore.NEW_YEAR;
+        if (displayedStore != store) {
+            displayedStore = store;
+            int backdrop = festive ? NewYearLights.BACKDROP : COLOR_BG;
+            int rim = festive ? NewYearLights.GOLD : Color.rgb(64, 58, 52);
+            terminalRoot.setBackgroundColor(backdrop);
+            terminalTitle.setTextColor(festive ? NewYearLights.GOLD : Color.WHITE);
+            printer.setBackground(rounded(festive ? store.ink : COLOR_PANEL, 8, rim, 1));
+            garland.setVisibility(festive ? View.VISIBLE : View.GONE);
+            // The paper paints its own backdrop. A rim would only show below short receipts.
+            receiptScroll.setBackground(festive ? rounded(backdrop, 6) : rounded(backdrop, 6, rim, 1));
+            receiptActions.setBackground(rounded(festive ? store.ink : Color.rgb(30, 29, 27),
+                    8, festive ? rim : Color.rgb(83, 79, 71), 1));
+            dailyButton.setBackground(rounded(festive ? store.accent : COLOR_RED, 7));
+            askButton.setBackground(terminalKey(festive ? store.ink : COLOR_PANEL,
+                    festive ? backdrop : Color.rgb(31, 30, 28), festive ? rim : COLOR_TEAL));
+            askButton.setTextColor(festive ? store.paper : COLOR_TEAL);
+            wishButton.setText(festive ? t("Чек желаний") : FateStore.NEW_YEAR.title(language()));
+            wishButton.setBackground(terminalKey(festive ? store.accent : FateStore.NEW_YEAR.ink,
+                    NewYearLights.BACKDROP, NewYearLights.GOLD));
+            wishButton.setTextColor(festive ? store.paper : NewYearLights.GOLD);
+            wishButton.setPadding(dp(14), 0, dp(14), 0);
+        }
+        boolean show = festive || NewYear.shouldInvite(prefs, Calendar.getInstance());
+        if (show != (wishButton.getVisibility() == View.VISIBLE)) {
+            wishButton.setVisibility(show ? View.VISIBLE : View.GONE);
+            terminalRoot.requestApplyInsets();
+        }
+        wishButton.setEnabled(enabled);
+        wishButton.setAlpha(enabled ? 1f : .55f);
+    }
+
     private void updateButtons() {
         updatePrinterLabel();
         if (visibleThemeButton != null) updateThemeButton(visibleThemeButton);
         boolean enabled = !isPrinting && !isTearing;
+        updateShopControls(enabled);
         boolean dailyDone = isDailyDone();
         boolean hasReceipt = !currentReceipt.isEmpty();
         boolean answer = ReceiptArchiveRecord.isAnswer(currentReceipt);
+        boolean wish = NewYear.isWish(currentReceipt);
 
-        dailyButton.setVisibility(!dailyDone || !hasReceipt || answer ? View.VISIBLE : View.GONE);
+        dailyButton.setVisibility(!dailyDone || !hasReceipt || answer || wish ? View.VISIBLE : View.GONE);
         receiptActions.setVisibility(View.VISIBLE);
         dailyButton.setEnabled(enabled);
         dailyButton.setText(dailyDone ? t("Открыть чек дня") : t("Пробить чек дня"));
@@ -4283,6 +4413,7 @@ public class MainActivity extends Activity {
 
     private static class ReceiptContent {
         final RegisterAnswers answers;
+        final NewYear newYear;
         final String[] shops;
         final String[] cashiers;
         final ToneBuckets items;
@@ -4296,7 +4427,8 @@ public class MainActivity extends Activity {
         final String[] serviceDocumentPredictions;
         final String[] classifiedPredictions;
 
-        private ReceiptContent(RegisterAnswers answers, String[] shops, String[] cashiers, ToneBuckets items, String[] moods,
+        private ReceiptContent(RegisterAnswers answers, NewYear newYear, String[] shops, String[] cashiers,
+                               ToneBuckets items, String[] moods,
                                ToneBuckets predictions, ContentTheme[] themes, String[] rareNotes,
                                String[] paymentDeclinedPredictions,
                                String[] fateRefundPredictions,
@@ -4304,6 +4436,7 @@ public class MainActivity extends Activity {
                                String[] serviceDocumentPredictions,
                                String[] classifiedPredictions) {
             this.answers = answers;
+            this.newYear = newYear;
             this.shops = shops;
             this.cashiers = cashiers;
             this.items = items;
@@ -4321,6 +4454,7 @@ public class MainActivity extends Activity {
         static ReceiptContent load(Activity activity, AppLanguage language) {
             return new ReceiptContent(
                     readAnswers(activity, language),
+                    readNewYear(activity, language),
                     readStringArray(activity, language, "shops.json", DEFAULT_SHOPS),
                     readStringArray(activity, language, "cashiers.json", DEFAULT_CASHIERS),
                     readToneBuckets(activity, language, "items_by_tone.json", DEFAULT_ITEMS),
@@ -4391,6 +4525,16 @@ public class MainActivity extends Activity {
                 return AppLanguage.afterLabel(target, "Скидка: ");
             }
             return target;
+        }
+
+        private static NewYear readNewYear(Activity activity, AppLanguage language) {
+            try (InputStream input = activity.getAssets().open(language.contentPath("new_year.json"))) {
+                JSONObject source = new JSONObject(readAll(input));
+                return new NewYear(language, readStringArray(source.optJSONArray("items")),
+                        readStringArray(source.optJSONArray("wishes")));
+            } catch (IOException | JSONException error) {
+                return new NewYear(language, new String[0], new String[0]);
+            }
         }
 
         private static RegisterAnswers readAnswers(Activity activity, AppLanguage language) {
@@ -4701,6 +4845,10 @@ public class MainActivity extends Activity {
             if (ReceiptArchiveRecord.isAnswer(number)) {
                 type = documentLanguage.text("ОТВЕТ");
                 rare = false;
+            } else if (NewYear.isWish(receipt)) {
+                type = lines[1]; // The printed number still identifies this as a bonus.
+                shop = lines[2]; // Feature the cashier instead of repeating the section name.
+                rare = false;
             } else if (AppLanguage.contains(number, "/ ОТКЛОНЕНО")) {
                 type = documentLanguage.text("ОТКЛОНЕНО");
                 rare = true;
@@ -4798,6 +4946,9 @@ public class MainActivity extends Activity {
         private void display(String text, String document) {
             receipt = text;
             store = FateStore.saved(document.split("\n"));
+            if (this == receiptView && currentReceipt.isEmpty() && FateStore.selected(prefs) == FateStore.NEW_YEAR) {
+                store = FateStore.NEW_YEAR;
+            }
             visualStyle = visualStyleFor(receipt);
             applyVisualStyle();
             // Match export: a reopened classic receipt must not inherit the previous shop's paper grain.
@@ -4870,7 +5021,7 @@ public class MainActivity extends Activity {
 
             drawingPaint.setStyle(Paint.Style.FILL);
             drawingPaint.setPathEffect(null);
-            drawingPaint.setColor(COLOR_BG);
+            drawingPaint.setColor(store == FateStore.NEW_YEAR ? NewYearLights.BACKDROP : COLOR_BG);
             canvas.drawRect(0, 0, width, height, drawingPaint);
             drawBackgroundGrain(canvas, width, height, visualSeed);
 

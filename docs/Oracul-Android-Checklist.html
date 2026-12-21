@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="uk" data-sheet="oracul-android-0.1.0-beta.2-v1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#163d35">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Фіскальний Оракул · Чекліст Android</title>
+<style>
+:root{--ink:#162e29;--dark:#163d35;--accent:#006b54;--fail:#b0272b;--warn:#945000;--muted:#59645f;--line:#d8ddd4;--paper:#fffefa;--gold:#ffdb72;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 0 calc(32px + env(safe-area-inset-bottom));max-width:720px;background:#eeefe7;color:var(--ink);font:16px/1.42 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;overflow-wrap:anywhere}
+h1,h2,p,ul{margin:0}
+button,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-width:0}
+button,summary,label{cursor:pointer;touch-action:manipulation}
+button{font-size:14px;font-weight:700;border:1px solid var(--line);background:var(--paper);border-radius:11px;min-height:44px;padding:8px 12px}
+button:active,summary:active{opacity:.75}
+:focus-visible{outline:3px solid #027ccc;outline-offset:1px}
+[hidden]{display:none!important}
+header{background:var(--dark);color:#fffef4;padding:23px 18px 19px}
+.brand,.metric,.flex,summary,.rate,.key{display:flex;align-items:center;gap:9px}
+.brand,.metric,.rate{justify-content:space-between}
+.mono,.index,.cnt{font:700 13px/1.35 ui-monospace,"Roboto Mono",monospace;font-variant-numeric:tabular-nums}
+.brand{letter-spacing:.06em;color:var(--gold);font-size:12px}
+.barcode{width:60px;height:20px;opacity:.8;background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 4px,currentColor 4px 5px,transparent 5px 7px,currentColor 7px 11px,transparent 11px 13px,currentColor 13px 14px,transparent 14px 18px)}
+h1{font-size:clamp(24px,6vw,34px);line-height:1.15;margin:15px 0 8px;letter-spacing:-.035em}
+header p{font-size:14px;color:#d4ece4}
+nav{position:sticky;top:0;z-index:2;padding:11px 14px;background:var(--paper);box-shadow:0 2px 6px #142c2514}
+.metric{font-size:14px;font-weight:650}
+#counter{font-weight:800;color:var(--accent)}
+.track{height:7px;background:#e9ede5;display:flex;overflow:hidden;border-radius:9px;margin:8px 0 11px}
+#okBar{background:#168264}#warnBar{background:#db901e}#failBar{background:#d34441}
+.flex{flex-wrap:wrap;gap:7px}
+.flex>*{flex:1 1 auto}
+#filters button{font-size:13px;padding:6px 9px;background:transparent;border:1px solid var(--line)}
+#filters button[aria-pressed=true],.primary{background:var(--dark);color:white;border-color:var(--dark)}
+main{margin:14px 12px}
+.panel,details{border-radius:14px;background:var(--paper);border:1px solid var(--line);margin-bottom:10px}
+.panel,.inside{padding:14px}
+.note,#hint,.explain{font-size:14px;color:var(--muted)}
+#hint{margin-top:8px}
+.key{flex-wrap:wrap;font-weight:650;font-size:13px;justify-content:space-between;margin:0 0 8px}
+.good{color:var(--accent)}.wrong{color:var(--fail)}.later{color:var(--warn)}
+summary{list-style:none;min-height:60px;padding:12px;font-weight:700;line-height:1.25}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 3px 0 2px;flex:none}
+details[open]>summary:after{transform:rotate(45deg);margin-top:-4px}
+details[open]>summary{color:var(--accent)}
+summary .label{flex:1}
+.index{padding:6px;border-radius:8px;background:#edf1e8;color:#50665e}
+.cnt{color:var(--muted)}
+.done .index{color:white;background:var(--accent)}
+#s16 .index{background:var(--gold);color:var(--ink)}
+details{scroll-margin-top:154px}
+ul{list-style:none;padding:0}
+.group,.tip{padding:10px 14px;background:#f1f4ee;font-size:14px;font-weight:650}
+.tip{background:#fff5d6;color:#684408;font-weight:450}
+.row{padding:5px 7px 5px 13px;display:flex;align-items:center;gap:2px}
+.item{border-top:1px dashed var(--line)}
+.item label{display:flex;align-items:flex-start;gap:10px;flex:1;min-width:0;padding:10px 4px 10px 0;min-height:46px}
+input[type=checkbox]{margin:0;width:24px;height:24px;accent-color:var(--accent);flex:none}
+.row button{font:700 20px/1 sans-serif;width:44px;flex:none;border:0;background:transparent;padding:0}
+.row button:before{display:inline-block;line-height:30px;width:30px;border-radius:9px;border:1px solid currentColor}
+button.wrong:before{content:"×"}button.later:before{content:"!"}
+[data-mark=ok]{background:#eaf6ed}
+[data-mark=warn]{background:#fff4d9}
+[data-mark=fail]{background:#ffedec}
+[data-mark=warn] .later:before{background:var(--warn);color:white}
+[data-mark=fail] .wrong:before{background:var(--fail);color:white}
+.item:last-child{border-radius:0 0 14px 14px}
+.item textarea{width:calc(100% - 26px);margin:0 13px 12px}
+input:not([type=checkbox]),select,textarea{display:block;background:white;border:1px solid #adbcb4;border-radius:9px;padding:10px;width:100%;margin:6px 0 0;font-size:16px;min-height:46px}
+textarea{resize:vertical}
+.inside{padding-top:0}
+.inside label{display:block;margin:12px 0}
+.inside>label.rate{display:flex;margin:0;gap:10px;padding:6px 0}
+.rate select{width:84px;flex:none;margin:0}
+.actions{margin:14px 0 8px}
+.save{background:var(--gold);border-color:#e5b84b}
+#saved{font-size:13px;margin:0 0 12px;color:var(--muted)}
+#saved.caution{color:#863a17;font-weight:650}
+#results{min-height:210px;margin:10px 0}
+#report{scroll-margin-top:160px}
+#empty{padding:24px 12px;text-align:center}
+#toast{position:fixed;inset:auto 16px 20px;margin:auto;max-width:450px;background:var(--ink);color:white;padding:14px 18px;border-radius:12px;z-index:3}
+@media(max-width:360px){#filters{gap:3px}#filters button{font-size:12px;padding:5px 6px}.row{padding-left:8px}.item label{gap:6px}.key{gap:5px;font-size:12px}}
+@media(max-height:520px){nav{position:static}}
+@media(min-width:721px){body{padding-top:20px}header{border-radius:18px 18px 0 0}}
+</style>
+</head>
+<body>
+<input type="hidden" id="seed">
+<header>
+ <div class="brand mono"><span>ФІСКАЛЬНИЙ ОРАКУЛ</span><span class="barcode" aria-hidden="true"></span></div>
+ <h1>Чекліст для Android</h1>
+ <p>Версія <span id="version">0.1.0-beta.2</span> · 35–45 хв сьогодні та 10 хв завтра</p>
+</header>
+<nav aria-label="Прогрес і фільтри">
+ <div class="metric"><span>Перевірено <span id="counter" aria-live="polite">0 / 140</span></span><span class="mono" id="percent">0%</span></div>
+ <div class="track" aria-hidden="true"><span id="okBar"></span><span id="failBar"></span><span id="warnBar"></span></div>
+ <div class="flex" id="filters">
+  <button data-view="all" aria-pressed="true">Усі</button>
+  <button data-view="pending" aria-pressed="false">Залишилось</button>
+  <button data-view="issues" aria-pressed="false">Проблеми</button>
+  <button data-view="next" aria-pressed="false">Завтра</button>
+ </div>
+</nav>
+<main>
+ <div class="panel">
+  <div class="key">
+   <span class="good">✓ Працює <b id="ok">0</b></span>
+   <span class="wrong">× Помилка <b id="fail">0</b></span>
+   <span class="later">! Покращити <b id="warn">0</b></span>
+  </div>
+  <p class="explain">Натисни текст або квадрат, якщо все працює. Вибери × чи !, щоб описати проблему. Повторний дотик знімає позначку.</p>
+  <div class="actions flex"><button class="save">Зберегти копію</button><button class="showReport">Підсумок</button></div>
+  <p id="saved" role="status">Відкрий файл у браузері з підтримкою JavaScript, щоб зберігати позначки.</p>
+  <details id="device" style="margin:0">
+   <summary><span class="label">Телефон і дата перевірки</span></summary>
+   <div class="inside">
+    <label>Модель телефону<input id="model" placeholder="Наприклад, Google Pixel 8"></label>
+    <label>Версія Android<input id="android" inputmode="decimal" placeholder="Наприклад, 16"></label>
+    <label>Дата тестування<input id="date" type="date"></label>
+   </div>
+  </details>
+ </div>
+ <div id="sections">
+<details id="s1" open><summary><span class="index">01</span><span class="label">Перший запуск</span><span class="cnt">0/7</span></summary>
+<ul>
+<li class="item" id="q1-1"><div class="row"><label><input type="checkbox"><span>APK встановлюється без помилок.</span></label></div></li>
+<li class="item" id="q1-2"><div class="row"><label><input type="checkbox"><span>Додаток запускається без зависань.</span></label></div></li>
+<li class="item" id="q1-3"><div class="row"><label><input type="checkbox"><span>Автоматично вибирається правильна мова.</span></label></div></li>
+<li class="item" id="q1-4"><div class="row"><label><input type="checkbox"><span>Зрозуміло, що потрібно натиснути для отримання передбачення.</span></label></div></li>
+<li class="item" id="q1-5"><div class="row"><label><input type="checkbox"><span>Кнопки не перекриваються камерою, системними панелями чи краями екрана.</span></label></div></li>
+<li class="item" id="q1-6"><div class="row"><label><input type="checkbox"><span>Додаток працює без інтернету.</span></label></div></li>
+<li class="item" id="q1-7"><div class="row"><label><input type="checkbox"><span>До зміни магазину перевірити запрошення «Новорічна крамниця» (1 грудня — 14 січня). Вибрати «Не зараз» і перезапустити застосунок — запрошення не повернулося. Поза сезоном або після відмови воно не з’являється.</span></label></div></li>
+</ul></details>
+<details id="s2"><summary><span class="index">02</span><span class="label">Друк чеків</span><span class="cnt">0/10</span></summary>
+<ul>
+<li class="item" id="q2-1"><div class="row"><label><input type="checkbox"><span>Пробити чек дня.</span></label></div></li>
+<li class="item" id="q2-2"><div class="row"><label><input type="checkbox"><span>Перевірити плавність анімації друку.</span></label></div></li>
+<li class="item" id="q2-3"><div class="row"><label><input type="checkbox"><span>Перевірити, чи весь текст читається.</span></label></div></li>
+<li class="item" id="q2-4"><div class="row"><label><input type="checkbox"><span>Швидко натиснути кнопку друку кілька разів — дублікати не створюються.</span></label></div></li>
+<li class="item" id="q2-5"><div class="row"><label><input type="checkbox"><span>Відірвати чек кнопкою.</span></label></div></li>
+<li class="item" id="q2-6"><div class="row"><label><input type="checkbox"><span>Відірвати наступний чек свайпом праворуч.</span></label></div></li>
+<li class="item" id="q2-7"><div class="row"><label><input type="checkbox"><span>Надрукувати 10–15 додаткових чеків.</span></label></div></li>
+<li class="item" id="q2-8"><div class="row"><label><input type="checkbox"><span>Оцінити, наскільки часто повторюються передбачення та товари.</span></label></div></li>
+<li class="item" id="q2-9"><div class="row"><label><input type="checkbox"><span>Перезапустити додаток — чек дня залишився тим самим.</span></label></div></li>
+<li class="item" id="q2-10"><div class="row"><label><input type="checkbox"><span>Згорнути додаток під час друку та повернутися — нічого не зависло.</span></label></div></li>
+</ul></details>
+<details id="s3"><summary><span class="index">03</span><span class="label">«Запитай касу»</span><span class="cnt">0/7</span></summary>
+<ul>
+<li class="item" id="q3-1"><div class="row"><label><input type="checkbox"><span>Зрозуміло, як користуватися режимом без додаткових пояснень.</span></label></div></li>
+<li class="item" id="q3-2"><div class="row"><label><input type="checkbox"><span>Скасування діалогу не створює чека.</span></label></div></li>
+<li class="item" id="q3-3"><div class="row"><label><input type="checkbox"><span>Отримати 10 відповідей поспіль.</span></label></div></li>
+<li class="item" id="q3-4"><div class="row"><label><input type="checkbox"><span>Відповіді не повторюються двічі поспіль.</span></label></div></li>
+<li class="item" id="q3-5"><div class="row"><label><input type="checkbox"><span>Відповіді зберігаються в архіві.</span></label></div></li>
+<li class="item" id="q3-6"><div class="row"><label><input type="checkbox"><span>Можна повернутися до початкового чека дня.</span></label></div></li>
+<li class="item" id="q3-7"><div class="row"><label><input type="checkbox"><span>Відповіді не витрачають денний ліміт.</span></label></div></li>
+</ul></details>
+<details id="s4"><summary><span class="index">04</span><span class="label">Магазини долі</span><span class="cnt">0/8</span></summary>
+<ul>
+<li class="group">Перевірити кожен магазин</li>
+<li class="item" id="q4-1"><div class="row"><label><input type="checkbox"><span>Класичний.</span></label></div></li>
+<li class="item" id="q4-2"><div class="row"><label><input type="checkbox"><span>Кіоск надії.</span></label></div></li>
+<li class="item" id="q4-3"><div class="row"><label><input type="checkbox"><span>Бюро дивних рішень.</span></label></div></li>
+<li class="item" id="q4-4"><div class="row"><label><input type="checkbox"><span>Цілодобовий відділ випадковостей.</span></label></div></li>
+<li class="item" id="q4-8"><div class="row"><label><input type="checkbox"><span>Новорічна крамниця — перегляд зразка не додає чека до архіву.</span></label></div></li>
+<li class="group">Переконатися, що</li>
+<li class="item" id="q4-5"><div class="row"><label><input type="checkbox"><span>Змінюються оформлення, касири, штампи та завершальні фрази.</span></label></div></li>
+<li class="item" id="q4-6"><div class="row"><label><input type="checkbox"><span>Вибраний магазин зберігається після перезапуску.</span></label></div></li>
+<li class="item" id="q4-7"><div class="row"><label><input type="checkbox"><span>Старі чеки не змінюють оформлення.</span></label></div></li>
+</ul></details>
+<details id="s4a"><summary><span class="index">04а</span><span class="label">Новорічна крамниця</span><span class="cnt">0/11</span></summary>
+<ul>
+<li class="group">Налаштування → Магазини долі → Новорічна крамниця</li>
+<li class="item" id="q4a-1"><div class="row"><label><input type="checkbox"><span>Вибрати крамницю й перезапустити застосунок. Залишилися зелена каса, гірлянда та кнопка «Чек бажань».</span></label></div></li>
+<li class="item" id="q4a-2"><div class="row"><label><input type="checkbox"><span>Натиснути «Чек бажань». На кремовому папері видно «БОНУС», чотири різні святкові товари та штамп «Y-04 · З НОВИМ РОКОМ».</span></label></div></li>
+<li class="item" id="q4a-3"><div class="row"><label><input type="checkbox"><span>Касир — Мандаринка, Сніжок або Пан Гірлянда. Довгі назви товарів не перекривають ціни.</span></label></div></li>
+<li class="item" id="q4a-4"><div class="row"><label><input type="checkbox"><span>Надрукувати ще один «Чек бажань». Побажання відрізняється, а зайві пропозиції товарів не з’являються.</span></label></div></li>
+<li class="group">Чек дня та звіт</li>
+<li class="item" id="q4a-5"><div class="row"><label><input type="checkbox"><span>Відкрити чек дня — його номер і текст не змінилися. Якщо його ще не було, він досі доступний для друку.</span></label></div></li>
+<li class="item" id="q4a-6"><div class="row"><label><input type="checkbox"><span>Якщо віджет уже на екрані, він показує передбачення дня, а не побажання. Якщо ні — додати його й перевірити.</span></label></div></li>
+<li class="item" id="q4a-7"><div class="row"><label><input type="checkbox"><span>У «Закритті зміни» два чеки бажань враховані як два бонуси, а не як нові дні чи аномалії.</span></label></div></li>
+<li class="group">Звичайні чеки</li>
+<li class="item" id="q4a-8"><div class="row"><label><input type="checkbox"><span>У режимі «Авто» без підтримки пробити ще один звичайний чек. Одна позиція святкова. Якщо випала аномалія, повторити.</span></label></div></li>
+<li class="item" id="q4a-9"><div class="row"><label><input type="checkbox"><span>Вибрати тему, потім увімкнути підтримку. У кожному режимі звичайні чеки зберігають свою добірку товарів.</span></label></div></li>
+<li class="group">Архів і поширення</li>
+<li class="item" id="q4a-10"><div class="row"><label><input type="checkbox"><span>Додати «Чек бажань» до обраного. Змінити мову й магазин. В архіві збереглися зірочка, початкова мова, касир і штамп.</span></label></div></li>
+<li class="item" id="q4a-11"><div class="row"><label><input type="checkbox"><span>Для збереженого чека відкрити «Поділитися». У форматах «Чек», «Квадрат» і «Сторіс» видно святкове оформлення, текст не обрізано.</span></label></div></li>
+</ul></details>
+<details id="s5"><summary><span class="index">05</span><span class="label">Тематичні чеки та підтримка</span><span class="cnt">0/7</span></summary>
+<ul>
+<li class="item" id="q5-1"><div class="row"><label><input type="checkbox"><span>Спробувати кожну доступну тему.</span></label></div></li>
+<li class="item" id="q5-2"><div class="row"><label><input type="checkbox"><span>Товари й передбачення відповідають темі.</span></label></div></li>
+<li class="item" id="q5-3"><div class="row"><label><input type="checkbox"><span>Перевірити автоматичну тему дня.</span></label></div></li>
+<li class="item" id="q5-4"><div class="row"><label><input type="checkbox"><span>Увімкнути режим підтримки.</span></label></div></li>
+<li class="item" id="q5-5"><div class="row"><label><input type="checkbox"><span>Передбачення стають доброзичливішими.</span></label></div></li>
+<li class="item" id="q5-6"><div class="row"><label><input type="checkbox"><span>Немає рідкісних негативних чеків і рекомендацій.</span></label></div></li>
+<li class="item" id="q5-7"><div class="row"><label><input type="checkbox"><span>Вимкнути режим підтримки.</span></label></div></li>
+</ul></details>
+<details id="s6"><summary><span class="index">06</span><span class="label">Взаємодія з товарами</span><span class="cnt">0/6</span></summary>
+<ul>
+<li class="item" id="q6-1"><div class="row"><label><input type="checkbox"><span>Натиснути «ОХОРОНО, СКАСУВАННЯ!».</span></label></div></li>
+<li class="item" id="q6-2"><div class="row"><label><input type="checkbox"><span>Скасувати конкретний товар.</span></label></div></li>
+<li class="item" id="q6-3"><div class="row"><label><input type="checkbox"><span>Перевірити перекреслення позиції.</span></label></div></li>
+<li class="item" id="q6-4"><div class="row"><label><input type="checkbox"><span>Скасування зберігається після перезапуску.</span></label></div></li>
+<li class="item" id="q6-5"><div class="row"><label><input type="checkbox"><span>Перевірити додаткові рекомендовані товари.</span></label></div></li>
+<li class="item" id="q6-6"><div class="row"><label><input type="checkbox"><span>Переконатися, що повторне натискання не дублює дію.</span></label></div></li>
+</ul></details>
+<details id="s7"><summary><span class="index">07</span><span class="label">Архів чеків</span><span class="cnt">0/10</span></summary>
+<ul>
+<li class="item" id="q7-1"><div class="row"><label><input type="checkbox"><span>Усі надруковані чеки присутні.</span></label></div></li>
+<li class="item" id="q7-2"><div class="row"><label><input type="checkbox"><span>Відкрити старий чек.</span></label></div></li>
+<li class="item" id="q7-3"><div class="row"><label><input type="checkbox"><span>Додати декілька чеків в обране.</span></label></div></li>
+<li class="item" id="q7-4"><div class="row"><label><input type="checkbox"><span>Перевірити фільтр «Обране».</span></label></div></li>
+<li class="item" id="q7-5"><div class="row"><label><input type="checkbox"><span>Перевірити фільтр «Рідкісні».</span></label></div></li>
+<li class="item" id="q7-6"><div class="row"><label><input type="checkbox"><span>Перевірити обидва фільтри одночасно.</span></label></div></li>
+<li class="item" id="q7-7"><div class="row"><label><input type="checkbox"><span>Знайти чек за текстом, датою та номером.</span></label></div></li>
+<li class="item" id="q7-8"><div class="row"><label><input type="checkbox"><span>Перевірити пошук неіснуючого тексту.</span></label></div></li>
+<li class="item" id="q7-9"><div class="row"><label><input type="checkbox"><span>Після 30 чеків найстаріші записи не зникають.</span></label></div></li>
+<li class="item" id="q7-10"><div class="row"><label><input type="checkbox"><span>Після перезапуску обране зберігається.</span></label></div></li>
+</ul></details>
+<details id="s8"><summary><span class="index">08</span><span class="label">Колекція аномалій</span><span class="cnt">0/6</span></summary>
+<ul>
+<li class="tip">Не обов’язково відкривати всі п’ять аномалій за один день.</li>
+<li class="item" id="q8-1"><div class="row"><label><input type="checkbox"><span>Невідкриті аномалії приховані.</span></label></div></li>
+<li class="item" id="q8-2"><div class="row"><label><input type="checkbox"><span>Після отримання рідкісного чека відкривається відповідна аномалія.</span></label></div></li>
+<li class="item" id="q8-3"><div class="row"><label><input type="checkbox"><span>Лічильник знахідок правильний.</span></label></div></li>
+<li class="item" id="q8-4"><div class="row"><label><input type="checkbox"><span>Можна встановити отриманий значок.</span></label></div></li>
+<li class="item" id="q8-5"><div class="row"><label><input type="checkbox"><span>Значок відображається на головному екрані.</span></label></div></li>
+<li class="item" id="q8-6"><div class="row"><label><input type="checkbox"><span>Значок можна змінити або зняти.</span></label></div></li>
+</ul></details>
+<details id="s9"><summary><span class="index">09</span><span class="label">Поширення чеків</span><span class="cnt">0/11</span></summary>
+<ul>
+<li class="group">Перевірити три формати</li>
+<li class="item" id="q9-1"><div class="row"><label><input type="checkbox"><span>Звичайний чек.</span></label></div></li>
+<li class="item" id="q9-2"><div class="row"><label><input type="checkbox"><span>Квадрат.</span></label></div></li>
+<li class="item" id="q9-3"><div class="row"><label><input type="checkbox"><span>Сторіс.</span></label></div></li>
+<li class="group">Додатково</li>
+<li class="item" id="q9-4"><div class="row"><label><input type="checkbox"><span>Поділитися окремим передбаченням.</span></label></div></li>
+<li class="item" id="q9-5"><div class="row"><label><input type="checkbox"><span>Поділитися окремим товаром.</span></label></div></li>
+<li class="item" id="q9-6"><div class="row"><label><input type="checkbox"><span>Перевірити вигляд скасованого товару.</span></label></div></li>
+<li class="item" id="q9-7"><div class="row"><label><input type="checkbox"><span>Перевірити вигляд рідкісного чека.</span></label></div></li>
+<li class="item" id="q9-8"><div class="row"><label><input type="checkbox"><span>Перевірити вигляд відповіді каси.</span></label></div></li>
+<li class="item" id="q9-9"><div class="row"><label><input type="checkbox"><span>Зображення не обрізається, текст читається.</span></label></div></li>
+<li class="item" id="q9-10"><div class="row"><label><input type="checkbox"><span>Надіслати тестове зображення собі в Telegram.</span></label></div></li>
+<li class="item" id="q9-11"><div class="row"><label><input type="checkbox"><span>Скасувати поширення — додаток продовжує працювати.</span></label></div></li>
+</ul></details>
+<details id="s10"><summary><span class="index">10</span><span class="label">Налаштування</span><span class="cnt">0/7</span></summary>
+<ul>
+<li class="item" id="q10-1"><div class="row"><label><input type="checkbox"><span>Увімкнути та вимкнути звук принтера.</span></label></div></li>
+<li class="item" id="q10-2"><div class="row"><label><input type="checkbox"><span>Перевірити звук у беззвучному режимі телефону.</span></label></div></li>
+<li class="item" id="q10-3"><div class="row"><label><input type="checkbox"><span>Увімкнути та вимкнути вібрацію.</span></label></div></li>
+<li class="item" id="q10-4"><div class="row"><label><input type="checkbox"><span>Перевірити повільний, звичайний і миттєвий друк.</span></label></div></li>
+<li class="item" id="q10-5"><div class="row"><label><input type="checkbox"><span>Увімкнути зменшення анімації.</span></label></div></li>
+<li class="item" id="q10-6"><div class="row"><label><input type="checkbox"><span>Вимкнути додаткові товари.</span></label></div></li>
+<li class="item" id="q10-7"><div class="row"><label><input type="checkbox"><span>Перезапустити додаток — налаштування збереглися.</span></label></div></li>
+</ul></details>
+<details id="s11"><summary><span class="index">11</span><span class="label">Мови</span><span class="cnt">0/9</span></summary>
+<ul>
+<li class="item" id="q11-1"><div class="row"><label><input type="checkbox"><span>Українська.</span></label></div></li>
+<li class="item" id="q11-2"><div class="row"><label><input type="checkbox"><span>Англійська.</span></label></div></li>
+<li class="item" id="q11-3"><div class="row"><label><input type="checkbox"><span>Російська.</span></label></div></li>
+<li class="item" id="q11-4"><div class="row"><label><input type="checkbox"><span>Системна мова.</span></label></div></li>
+<li class="group">Для кожної мови</li>
+<li class="item" id="q11-5"><div class="row"><label><input type="checkbox"><span>Немає неперекладених кнопок.</span></label></div></li>
+<li class="item" id="q11-6"><div class="row"><label><input type="checkbox"><span>Немає змішування мов у нових чеках.</span></label></div></li>
+<li class="item" id="q11-7"><div class="row"><label><input type="checkbox"><span>Довгі слова не обрізаються.</span></label></div></li>
+<li class="item" id="q11-8"><div class="row"><label><input type="checkbox"><span>Старі чеки залишаються оригінальною мовою.</span></label></div></li>
+<li class="item" id="q11-9"><div class="row"><label><input type="checkbox"><span>Перемикання мови не дозволяє повторно отримати чек дня.</span></label></div></li>
+</ul></details>
+<details id="s12"><summary><span class="index">12</span><span class="label">«Архів із собою»</span><span class="cnt">0/9</span></summary>
+<ul>
+<li class="tip">Не очищай архів заради тестування. Файл резервної копії не зашифрований.</li>
+<li class="item" id="q12-1"><div class="row"><label><input type="checkbox"><span>Зберегти архів у JSON-файл.</span></label></div></li>
+<li class="item" id="q12-2"><div class="row"><label><input type="checkbox"><span>Перевірити наявність файлу в пам’яті телефону.</span></label></div></li>
+<li class="item" id="q12-3"><div class="row"><label><input type="checkbox"><span>Відкрити цей самий файл.</span></label></div></li>
+<li class="item" id="q12-4"><div class="row"><label><input type="checkbox"><span>Кількість нових чеків — 0, усі наявні визначені як дублікати.</span></label></div></li>
+<li class="item" id="q12-5"><div class="row"><label><input type="checkbox"><span>Скасувати імпорт — нічого не змінилося.</span></label></div></li>
+<li class="item" id="q12-6"><div class="row"><label><input type="checkbox"><span>Повторно імпортувати файл — дублікати не з’явилися.</span></label></div></li>
+<li class="item" id="q12-7"><div class="row"><label><input type="checkbox"><span>Змінити обране одного чека й знову відкрити файл — з’явився конфлікт.</span></label></div></li>
+<li class="item" id="q12-8"><div class="row"><label><input type="checkbox"><span>Після об’єднання місцева версія збережена.</span></label></div></li>
+<li class="item" id="q12-9"><div class="row"><label><input type="checkbox"><span>Чек дня та колекція не пошкоджені.</span></label></div></li>
+</ul></details>
+<details id="s13"><summary><span class="index">13</span><span class="label">Віджет</span><span class="cnt">0/7</span></summary>
+<ul>
+<li class="item" id="q13-1"><div class="row"><label><input type="checkbox"><span>Знайти віджет у списку віджетів Android.</span></label></div></li>
+<li class="item" id="q13-2"><div class="row"><label><input type="checkbox"><span>Додати його на головний екран.</span></label></div></li>
+<li class="item" id="q13-3"><div class="row"><label><input type="checkbox"><span>Передбачення відповідає чеку дня.</span></label></div></li>
+<li class="item" id="q13-4"><div class="row"><label><input type="checkbox"><span>Натискання відкриває додаток.</span></label></div></li>
+<li class="item" id="q13-5"><div class="row"><label><input type="checkbox"><span>Додаткові чеки не замінюють передбачення дня.</span></label></div></li>
+<li class="item" id="q13-6"><div class="row"><label><input type="checkbox"><span>Перемикання мови оновлює підписи віджета.</span></label></div></li>
+<li class="item" id="q13-7"><div class="row"><label><input type="checkbox"><span>Після перезавантаження телефону віджет працює.</span></label></div></li>
+</ul></details>
+<details id="s14"><summary><span class="index">14</span><span class="label">Щоденні нагадування</span><span class="cnt">0/9</span></summary>
+<ul>
+<li class="item" id="q14-1"><div class="row"><label><input type="checkbox"><span>Увімкнути нагадування.</span></label></div></li>
+<li class="item" id="q14-2"><div class="row"><label><input type="checkbox"><span>Перевірити запит дозволу на сповіщення, якщо Android його показує.</span></label></div></li>
+<li class="item" id="q14-3"><div class="row"><label><input type="checkbox"><span>Встановити час на 5–10 хвилин уперед.</span></label></div></li>
+<li class="item" id="q14-4"><div class="row"><label><input type="checkbox"><span>Згорнути додаток і заблокувати телефон.</span></label></div></li>
+<li class="item" id="q14-5"><div class="row"><label><input type="checkbox"><span>Дочекатися сповіщення — Android може трохи затримати доставку.</span></label></div></li>
+<li class="item" id="q14-6"><div class="row"><label><input type="checkbox"><span>Натиснути на сповіщення — відкривається каса.</span></label></div></li>
+<li class="item" id="q14-7"><div class="row"><label><input type="checkbox"><span>Перевірити нагадування після перезавантаження телефону.</span></label></div></li>
+<li class="item" id="q14-8"><div class="row"><label><input type="checkbox"><span>Перевірити в режимі енергозбереження.</span></label></div></li>
+<li class="item" id="q14-9"><div class="row"><label><input type="checkbox"><span>Вимкнути нагадування — нові сповіщення не надходять.</span></label></div></li>
+</ul></details>
+<details id="s15"><summary><span class="index">15</span><span class="label">«Закриття зміни»</span><span class="cnt">0/7</span></summary>
+<ul>
+<li class="item" id="q15-1"><div class="row"><label><input type="checkbox"><span>Відкрити тижневий Z-звіт.</span></label></div></li>
+<li class="item" id="q15-2"><div class="row"><label><input type="checkbox"><span>Перевірити кількість днів із чеками.</span></label></div></li>
+<li class="item" id="q15-3"><div class="row"><label><input type="checkbox"><span>Перевірити кількість бонусних чеків.</span></label></div></li>
+<li class="item" id="q15-4"><div class="row"><label><input type="checkbox"><span>Відповіді каси не зараховуються як бонуси.</span></label></div></li>
+<li class="item" id="q15-5"><div class="row"><label><input type="checkbox"><span>Перейти до попереднього тижня.</span></label></div></li>
+<li class="item" id="q15-6"><div class="row"><label><input type="checkbox"><span>Перевірити порожній тиждень.</span></label></div></li>
+<li class="item" id="q15-7"><div class="row"><label><input type="checkbox"><span>Поділитися звітом — особисті тексти чеків не відображаються.</span></label></div></li>
+</ul></details>
+<details id="s16"><summary><span class="index">16</span><span class="label">Перевірити наступного дня</span><span class="cnt">0/9</span></summary>
+<ul>
+<li class="item" id="q16-1"><div class="row"><label><input type="checkbox"><span>З’явилася можливість отримати новий чек дня.</span></label></div></li>
+<li class="item" id="q16-2"><div class="row"><label><input type="checkbox"><span>Учорашній чек залишився в архіві.</span></label></div></li>
+<li class="item" id="q16-3"><div class="row"><label><input type="checkbox"><span>Віджет більше не показує вчорашнє передбачення як сьогоднішнє.</span></label></div></li>
+<li class="item" id="q16-4"><div class="row"><label><input type="checkbox"><span>Надрукувати новий чек — віджет оновився.</span></label></div></li>
+<li class="item" id="q16-5"><div class="row"><label><input type="checkbox"><span>Біля вчорашнього чека доступне «Збулося?».</span></label></div></li>
+<li class="item" id="q16-6"><div class="row"><label><input type="checkbox"><span>Перевірити варіанти «Збулося», «Майже», «Повз касу».</span></label></div></li>
+<li class="item" id="q16-7"><div class="row"><label><input type="checkbox"><span>Змінити та видалити відмітку.</span></label></div></li>
+<li class="item" id="q16-8"><div class="row"><label><input type="checkbox"><span>Сьогоднішній чек ще не можна оцінити.</span></label></div></li>
+<li class="item" id="q16-9"><div class="row"><label><input type="checkbox"><span>Відмітки правильно враховуються у відповідному тижневому звіті.</span></label></div></li>
+</ul></details>
+ </div>
+ <p hidden id="empty" class="panel"></p>
+ <details id="review">
+  <summary><span class="index">17</span><span class="label">Загальне враження</span><span class="cnt">0/7</span></summary>
+  <div class="inside">
+   <p class="note">Оціни від 1 до 10. Оцінки та відповіді не впливають на прогрес перевірок.</p>
+   <label class="rate"><span>Дизайн</span><select id="r0"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+   <label class="rate"><span>Зручність</span><select id="r1"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+   <label class="rate"><span>Анімація друку</span><select id="r2"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+   <label class="rate"><span>Якість гумору</span><select id="r3"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+   <label class="rate"><span>Різноманітність передбачень</span><select id="r4"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+   <label class="rate"><span>Бажання поділитися чеком</span><select id="r5"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+   <label class="rate"><span>Бажання повернутися завтра</span><select id="r6"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+   <label>Що найбільше сподобалося?<textarea id="f0" rows="2"></textarea></label>
+   <label>Що найбільше дратує?<textarea id="f1" rows="2"></textarea></label>
+   <label>Яка функція здається зайвою?<textarea id="f2" rows="2"></textarea></label>
+   <label>Чого не вистачає?<textarea id="f3" rows="2"></textarea></label>
+   <label>Чи порадив би ти цей додаток друзям?<textarea id="f4" rows="2"></textarea></label>
+  </div>
+ </details>
+ <div class="flex actions"><button class="save">Зберегти копію</button><button class="primary showReport">Підсумок</button></div>
+ <p id="hint">Копія — окремий HTML-файл з усіма відповідями. Щоб продовжити на іншому пристрої, відкрий останню копію. Нічого не надсилається автоматично.</p>
+ <section hidden id="report" class="panel" style="margin-top:12px">
+  <h2 style="font-size:19px">Результат перевірки</h2>
+  <p class="note">Переглянь текст перед надсиланням. Сюди потрапляють дані телефону, зауваження та оцінки.</p>
+  <textarea id="results" readonly aria-label="Підсумок тестування"></textarea>
+  <div class="flex"><button class="primary" id="copy">Скопіювати текст</button><button id="close">Закрити</button></div>
+ </section>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+'use strict';
+const one = (selector, parent = document) => parent.querySelector(selector);
+const all = (selector, parent = document) => [...parent.querySelectorAll(selector)];
+const pristine = document.documentElement.cloneNode(true);
+const key = document.documentElement.dataset.sheet;
+const groups = all('#sections details'), items = all('.item');
+const byID = id => document.getElementById(id);
+const marks = ['ok','fail','warn'];
+let view = 'all', timer;
+function say(text) {
+  clearTimeout(timer);
+  byID('toast').textContent = text;
+  byID('toast').hidden = false;
+  timer = setTimeout(() => {byID('toast').hidden = true}, 3400);
+}
+for (const item of items) {
+  const name = one('label span', item).textContent;
+  for (const [flag, title, style] of [['fail','Помилка','wrong'],['warn','Покращити','later']]) {
+    const btn = document.createElement('button');
+    btn.className = style;
+    btn.dataset.flag = flag;
+    btn.setAttribute('aria-label', title + ': ' + name);
+    one('.row',item).append(btn);
+  }
+  const note = document.createElement('textarea');
+  note.id = 'note-' + item.id;
+  note.setAttribute('aria-label','Зауваження: ' + name);
+  note.placeholder = 'Що сталося? Що очікувалося?';
+  note.rows = 2;
+  item.append(note);
+}
+const fields = all('#device input, #review select, #review textarea, .item textarea');
+function collect() {
+  const state = {};
+  for (const item of items) if (item.dataset.mark) state[item.id] = item.dataset.mark;
+  for (const field of fields) if (field.value) state[field.id] = field.value;
+  return state;
+}
+function read(text) {
+  try {
+    const state = JSON.parse(text);
+    return state && typeof state === 'object' ? state : null;
+  } catch { return null; }
+}
+function storageMessage(ok) {
+  byID('saved').classList.toggle('caution',!ok);
+  byID('saved').textContent = ok
+    ? 'Збережено в цьому браузері. Перед закриттям збережи копію файлу.'
+    : 'Автозбереження недоступне. Перед закриттям натисни «Зберегти копію».';
+}
+function save() {
+  try {
+    const data = JSON.stringify(collect());
+    localStorage.setItem(key,data);
+    storageMessage(localStorage.getItem(key) === data);
+  } catch { storageMessage(false); }
+}
+function loadSheet() {
+  let state;
+  try {
+    state = read(localStorage.getItem(key));
+    // Carry over the original checklist only; downloaded copies use their own embedded answers.
+    if (!state && !byID('seed').value) state = read(localStorage.getItem('oracul-android-0.1.0-beta.1-v1'));
+  } catch {}
+  state = state || read(byID('seed').value) || {};
+  for (const item of items) {
+    item.dataset.mark = marks.includes(state[item.id]) ? state[item.id] : '';
+    updateItem(item);
+  }
+  for (const field of fields) field.value = typeof state[field.id] === 'string' ? state[field.id] : '';
+  if (!byID('date').value) {
+    const today = new Date();
+    byID('date').value = new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  }
+  for (const item of items) updateItem(item);
+  save();
+}
+function updateItem(item) {
+  const mark = item.dataset.mark;
+  one('input',item).checked = mark === 'ok';
+  for (const btn of all('[data-flag]',item)) btn.setAttribute('aria-pressed',String(btn.dataset.flag === mark));
+  const note = one('textarea',item);
+  note.hidden = !(mark === 'fail' || mark === 'warn' || note.value);
+}
+function refresh() {
+  const counts = {ok:0,fail:0,warn:0};
+  let total = 0, visible = 0;
+  for (const group of groups) {
+    const rows = all('.item',group);
+    let done = 0, shown = 0;
+    for (const row of rows) {
+      const mark = row.dataset.mark;
+      if (mark) {counts[mark]++; done++; total++}
+      row.hidden = (view === 'pending' && !!mark) ||
+        (view === 'issues' && mark !== 'fail' && mark !== 'warn') ||
+        (view === 'next' && group.id !== 's16');
+      if (!row.hidden) shown++;
+    }
+    for (const heading of all('.group',group)) {
+      let next = heading.nextElementSibling;
+      while (next && next.classList.contains('item') && next.hidden) next = next.nextElementSibling;
+      heading.hidden = !next || !next.classList.contains('item');
+    }
+    one('.cnt',group).textContent = done + '/' + rows.length;
+    group.classList.toggle('done',done === rows.length);
+    group.hidden = !shown;
+    visible += shown;
+  }
+  byID('empty').hidden = !!visible;
+  byID('empty').textContent = view === 'pending' ? 'Усі пункти перевірено.' : 'Помилок і пропозицій поки немає.';
+  byID('review').hidden = view !== 'all';
+  one('#review .cnt').textContent = all('#review select').filter(s=>s.value).length + '/7';
+  byID('counter').textContent = total + ' / ' + items.length;
+  byID('percent').textContent = Math.round(100*total/items.length) + '%';
+  for (const k of marks) {
+    byID(k).textContent = counts[k];
+    byID(k+'Bar').style.width = (100*counts[k]/items.length) + '%';
+  }
+  if (!byID('report').hidden) reportText();
+}
+function setMark(item, flag) {
+  item.dataset.mark = flag;
+  updateItem(item);
+  save();
+  refresh();
+  if (view === 'pending' && (flag === 'fail' || flag === 'warn')) say('Додай коментар у розділі «Проблеми».');
+}
+byID('sections').addEventListener('change',event=>{
+  if (event.target.type === 'checkbox') setMark(event.target.closest('.item'),event.target.checked ? 'ok':'');
+});
+byID('sections').addEventListener('click',event=>{
+  const button = event.target.closest('[data-flag]');
+  if (!button) return;
+  const item = button.closest('.item');
+  setMark(item,item.dataset.mark === button.dataset.flag ? '' : button.dataset.flag);
+});
+for (const field of fields) {
+  field.addEventListener('input',()=>{
+    save();
+    if (field.tagName === 'SELECT') refresh();
+    else if (!byID('report').hidden) reportText();
+  });
+}
+for (const control of all('[data-view]')) {
+  control.onclick = ()=>{
+    view = control.dataset.view;
+    for (const b of all('[data-view]')) b.setAttribute('aria-pressed',String(b === control));
+    refresh();
+    const visible = groups.filter(group=>!group.hidden);
+    if (view === 'issues') visible.forEach(group=>group.open=true);
+    if (visible.length && !visible.some(group=>group.open)) visible[0].open = true;
+    (visible[0] || byID('empty')).scrollIntoView({block:'start'});
+  };
+}
+function reportText() {
+  const lines = ['Фіскальний Оракул · Android ' + byID('version').textContent];
+  for (const input of all('#device input')) if(input.value) lines.push(input.parentNode.firstChild.textContent+': '+input.value);
+  lines.push('Перевірено: ' + byID('counter').textContent, all('.key span').map(s=>s.textContent).join('  ·  '));
+  for (const item of items) {
+    const mark = item.dataset.mark;
+    const note = one('textarea',item).value.trim();
+    if (mark !== 'fail' && mark !== 'warn' && !note) continue;
+    const heading = one('.label',item.closest('details')).textContent;
+    const label = mark === 'fail' ? 'Помилка' : mark === 'warn' ? 'Покращити' : mark === 'ok' ? 'Працює' : 'Примітка';
+    lines.push('',item.id.slice(1).replace('-','.')+' '+heading+' · '+label,one('label span',item).textContent);
+    if(note) lines.push(note);
+  }
+  const feedback = all('#review select,#review textarea').filter(el=>el.value.trim());
+  if (feedback.length) lines.push('','Загальне враження');
+  for(const input of feedback) {
+    const label = input.parentNode.firstChild.textContent;
+    lines.push(label+(input.tagName === 'SELECT'? ': '+input.value+'/10':' '+input.value.trim()));
+  }
+  byID('results').value = lines.join('\n');
+}
+for (const button of all('.showReport')) button.onclick = ()=>{
+  byID('report').hidden = false;
+  reportText();
+  byID('report').scrollIntoView();
+};
+byID('close').onclick = ()=>{byID('report').hidden=true};
+byID('copy').onclick = async()=>{
+  const report = byID('results');
+  try { await navigator.clipboard.writeText(report.value); say('Підсумок скопійовано.') }
+  catch {report.focus(); report.select(); say('Текст виділено. Вибери «Копіювати».')}
+};
+for (const button of all('.save')) button.onclick = ()=>{
+  try {
+    const timestamp = Date.now();
+    const snapshot = pristine.cloneNode(true);
+    snapshot.dataset.sheet = 'oracul-android-copy-'+timestamp;
+    one('#seed',snapshot).setAttribute('value',JSON.stringify(collect()));
+    const blob = new Blob(['<!DOCTYPE html>\n',snapshot.outerHTML],{type:'text/html;charset=utf-8'});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'Oracul-Android-'+timestamp+'.html';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    say('Перевір копію в «Завантаженнях» перед закриттям.');
+  } catch {say('Копію не створено. Відкрий «Підсумок» і скопіюй текст.')}
+};
+window.addEventListener('DOMContentLoaded',()=>{loadSheet();refresh()});
+</script>
+</body>
+</html>

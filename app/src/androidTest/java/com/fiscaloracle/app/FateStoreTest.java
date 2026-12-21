@@ -9,17 +9,27 @@ import android.test.UiThreadTest;
 import android.view.View;
 import android.widget.Button;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Calendar;
+import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Random;
+import java.util.Scanner;
 import java.util.Set;
+import java.util.TimeZone;
 
 /** Real receipt and export paths with a separate, disposable profile. */
 @SuppressWarnings("deprecation")
 public class FateStoreTest extends ActivityInstrumentationTestCase2<MainActivity> {
-    private static final FateStore[] STORES = {FateStore.HOPE, FateStore.BUREAU, FateStore.NIGHT};
+    private static final FateStore[] STORES = {
+            FateStore.HOPE, FateStore.BUREAU, FateStore.NIGHT, FateStore.NEW_YEAR
+    };
     private MainActivity activity;
     private SharedPreferences prefs;
     private ReceiptArchiveStore archive;
@@ -94,9 +104,12 @@ public class FateStoreTest extends ActivityInstrumentationTestCase2<MainActivity
                 "[ B-02 · APPROVED ]\nFate kept the second copy."));
         assertTrue(FateStore.NIGHT.sample(AppLanguage.RUSSIAN).endsWith(
                 "* N-03 · 24/7 *\nЗаходи в любое время. Мы не спим."));
+        assertTrue(FateStore.NEW_YEAR.sample(AppLanguage.UKRAINIAN).endsWith(
+                "* Y-04 · З НОВИМ РОКОМ *\nРешта — жменя конфеті."));
     }
 
     public void testPickerDoesNotPrintAdvanceRandomOrSaveUntilConfirmed() throws Exception {
+        NewYear.dismiss(prefs, Calendar.getInstance());
         Random random = (Random) get(activity, "random");
         random.setSeed(18L);
         Map<String, ?> before = prefs.getAll();
@@ -126,12 +139,175 @@ public class FateStoreTest extends ActivityInstrumentationTestCase2<MainActivity
         getInstrumentation().waitForIdleSync();
     }
 
-    @UiThreadTest public void testShopNeverChangesRandomDrawsItemsOrForecast() throws Exception {
+    public void testNewYearInvitationUsesLocalDatesAndOneDismissalAcrossYears() {
+        Calendar day = new GregorianCalendar(TimeZone.getTimeZone("Pacific/Auckland"));
+        day.clear();
+        day.set(2026, Calendar.NOVEMBER, 30, 23, 59);
+        assertFalse(NewYear.shouldInvite(prefs, day));
+        NewYear.dismiss(prefs, day); // Choosing a shop outside the season must not dismiss December.
+        day.add(Calendar.MINUTE, 1);
+        assertTrue(NewYear.shouldInvite(prefs, day));
+        NewYear.dismiss(prefs, day);
+        assertFalse(NewYear.shouldInvite(prefs, day));
+        day.set(2027, Calendar.JANUARY, 14, 23, 59);
+        assertTrue(NewYear.inSeason(day));
+        assertFalse(NewYear.shouldInvite(prefs, day));
+        day.add(Calendar.MINUTE, 1);
+        assertFalse(NewYear.inSeason(day));
+        day.set(2027, Calendar.DECEMBER, 1);
+        assertTrue(NewYear.shouldInvite(prefs, day));
+        choose(FateStore.NEW_YEAR);
+        assertFalse(NewYear.shouldInvite(prefs, day));
+    }
+
+    @UiThreadTest public void testWishButtonPrintsDistinctLocalizedItemsAndNoImmediateRepeat() throws Exception {
+        choose(FateStore.NEW_YEAR);
+        for (AppLanguage locale : AppLanguage.values()) {
+            language(locale.code);
+            Set<String> items = winterPool(locale, "items", 24);
+            Set<String> wishes = winterPool(locale, "wishes", 16);
+            Button button = (Button) get(activity, "wishButton");
+            assertEquals(View.VISIBLE, button.getVisibility());
+            assertEquals(locale.text("Чек желаний"), button.getText().toString());
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; i < 2; i++) {
+                // Replaying the same draws makes a missing repeat guard deterministic.
+                ((Random) get(activity, "random")).setSeed(18L);
+                assertTrue(button.isEnabled());
+                assertTrue(button.performClick());
+                String receipt = (String) get(activity, "currentReceipt");
+                assertTrue(NewYear.isWish(receipt));
+                assertEquals(locale, AppLanguage.forReceipt(receipt));
+                assertEquals(locale.text("Чек желаний"), receipt.split("\n")[1]);
+                assertFalse((boolean) get(get(activity, "receiptView"), "receiptExtrasEnabled"));
+                Set<String> distinct = new HashSet<>();
+                for (String line : receipt.split("\n")) {
+                    String item = ReceiptArchiveRecord.itemDisplayName(line);
+                    if (item.isEmpty()) continue;
+                    assertTrue(item, items.contains(item));
+                    assertTrue(item, distinct.add(item));
+                }
+                assertEquals(4, distinct.size());
+                String wish = ReceiptArchiveRecord.prediction(receipt);
+                assertTrue(wish, wishes.contains(wish));
+                assertTrue(seen.add(wish));
+            }
+            // Complete the cycle without printing another 14 copies into the archive.
+            for (int i = 2; i < wishes.size(); i++) {
+                String next = (String) call("generateWishReceipt", new Class<?>[0]);
+                assertTrue(seen.add(ReceiptArchiveRecord.prediction(next)));
+            }
+            assertEquals(wishes, seen);
+        }
+        int total = 2 * AppLanguage.values().length;
+        assertEquals(total, archive.read().size());
+        assertEquals(total, prefs.getInt("extra_receipt_count", 0));
+        assertEquals(0, prefs.getInt("daily_receipt_count", 0));
+        assertTrue(ReceiptArchiveStore.dailyReceipt(prefs, ReceiptArchiveStore.todayKey()).isEmpty());
+    }
+
+    @UiThreadTest public void testOnlyAutoNewYearReceiptsGetOneFestiveItem() throws Exception {
+        language("uk");
+        Set<String> winter = winterPool(AppLanguage.UKRAINIAN, "items", 24);
+        for (FateStore store : FateStore.values()) {
+            choose(store);
+            assertWinterItems(winter, store == FateStore.NEW_YEAR ? 1 : 0);
+        }
+        choose(FateStore.NEW_YEAR);
+        for (ReceiptTheme theme : ReceiptTheme.values()) {
+            prefs.edit().putString(ReceiptTheme.PREFERENCE, theme.key)
+                    .putBoolean(ReceiptTheme.SUPPORT, theme == ReceiptTheme.AUTO).apply();
+            assertWinterItems(winter, 0);
+        }
+    }
+
+    private void assertWinterItems(Set<String> winter, int expected) throws Exception {
+        Class<?> themeType = Class.forName("com.fiscaloracle.app.MainActivity$ContentTheme");
+        for (boolean daily : new boolean[]{true, false}) {
+            String receipt = (String) call("generateRegularReceipt", new Class<?>[]{boolean.class, themeType}, daily, null);
+            assertFalse(NewYear.isWish(receipt));
+            int matches = 0;
+            for (String line : receipt.split("\n")) {
+                if (winter.contains(ReceiptArchiveRecord.itemDisplayName(line))) matches++;
+            }
+            assertEquals(receipt, expected, matches);
+        }
+    }
+
+    @UiThreadTest public void testWishIsAShareableBonusAndDoesNotReplaceDaily() throws Exception {
+        language("uk");
+        prefs.edit().putBoolean(ReceiptTheme.SUPPORT, true).apply();
+        call("printDailyReceipt", new Class<?>[0]);
+        String daily = (String) get(activity, "currentReceipt");
+        call("printWishReceipt", new Class<?>[0]);
+        assertEquals(daily, get(activity, "currentReceipt")); // Only available at the New Year shop.
+        call("chooseStore", new Class<?>[]{FateStore.class}, FateStore.NEW_YEAR);
+        assertEquals(View.VISIBLE, ((View) get(activity, "garland")).getVisibility());
+        assertEquals(FateStore.CLASSIC, get(get(activity, "receiptView"), "store"));
+        call("printWishReceipt", new Class<?>[0]);
+        String wish = (String) get(activity, "currentReceipt");
+        assertTrue(NewYear.isWish(wish));
+        assertEquals(View.VISIBLE, ((Button) get(activity, "dailyButton")).getVisibility());
+        assertTrue(archive.cancel(wish, 6));
+        archive.setFavorite(wish, true);
+        call("chooseStore", new Class<?>[]{FateStore.class}, FateStore.CLASSIC);
+        assertEquals(View.GONE, ((View) get(activity, "garland")).getVisibility());
+        assertEquals(View.GONE, ((View) get(activity, "wishButton")).getVisibility());
+        assertEquals(wish, get(activity, "currentReceipt"));
+        language("en");
+        assertTrue(((Button) get(activity, "dailyButton")).performClick());
+        assertEquals(daily, get(activity, "currentReceipt"));
+        assertEquals(1, prefs.getInt("daily_receipt_count", 0));
+        assertEquals(1, prefs.getInt("extra_receipt_count", 0));
+        assertEquals(0, prefs.getInt("rare_receipt_count", 0));
+        ShiftReport report = new ShiftReport(archive.read(), Calendar.getInstance(), 0);
+        assertEquals(1, report.days);
+        assertEquals(1, report.bonuses);
+        assertEquals(0, report.anomalies);
+
+        ReceiptArchiveRecord saved = new ReceiptArchiveStore(prefs).read().get(0);
+        assertEquals(wish, saved.receipt);
+        call("openArchivedReceipt", new Class<?>[]{String.class, Runnable.class}, saved.receipt, (Runnable) () -> {});
+        assertEquals(FateStore.NEW_YEAR, get(get(activity, "receiptView"), "store"));
+        assertEquals(FateStore.CLASSIC, FateStore.selected(prefs));
+        assertEquals(ReceiptIssue.Role.BONUS, saved.issue.role);
+        assertTrue(saved.favorite);
+        assertTrue(saved.shareText().contains("[СКАСОВАНО]"));
+        ShareCard card = new ShareCard(saved, ReceiptArchiveRecord.prediction(wish), 0, 0, 0);
+        assertEquals("Новорічна крамниця", card.brand);
+        assertEquals("ЧЕК БАЖАНЬ", card.lines.get(0).label);
+        assertEquals("Wish receipt", card.lines.get(0).menuTitle(AppLanguage.ENGLISH));
+        assertEquals("* Y-04 · З НОВИМ РОКОМ *", card.storeStamp);
+        assertEquals(FateStore.NEW_YEAR.paper, card.paperColor);
+        assertTrue(card.lines.get(1).canceled);
+        byte[] export = ArchiveTransfer.export(prefs);
+        ArchiveTransfer.Preview preview = ArchiveTransfer.preview(prefs, new ByteArrayInputStream(export));
+        assertEquals(2, preview.duplicates);
+        assertEquals(0, preview.conflicts);
+    }
+
+    private Set<String> winterPool(AppLanguage locale, String key, int count) throws Exception {
+        try (Scanner input = new Scanner(activity.getAssets().open(locale.contentPath("new_year.json")), "UTF-8")) {
+            JSONArray values = new JSONObject(input.useDelimiter("\\A").next()).getJSONArray(key);
+            Set<String> pool = new HashSet<>();
+            assertEquals(count, values.length());
+            for (int i = 0; i < count; i++) {
+                String text = values.getString(i);
+                assertFalse(text.trim().isEmpty() || text.contains("\n"));
+                if ("items".equals(key)) assertTrue(text, text.length() <= 25);
+                assertTrue(text, pool.add(text));
+            }
+            return pool;
+        }
+    }
+
+    @UiThreadTest public void testNonSeasonalShopsPreserveRandomDrawsItemsAndForecast() throws Exception {
         language("en");
         Random random = (Random) get(activity, "random");
         String body = null;
         long next = 0;
         for (FateStore store : FateStore.values()) {
+            if (store == FateStore.NEW_YEAR) continue; // Auto mode adds a festive item.
             prefs.edit().clear().putString(AppLanguage.PREFERENCE, "en").apply();
             choose(store);
             random.setSeed(155L);
@@ -192,7 +368,7 @@ public class FateStoreTest extends ActivityInstrumentationTestCase2<MainActivity
             }
         }
         assertEquals(5, call("discoveredAnomalyCount", new Class<?>[0]));
-        assertEquals(15, prefs.getInt("rare_receipt_count", 0));
+        assertEquals(5 * STORES.length, prefs.getInt("rare_receipt_count", 0));
     }
 
     @UiThreadTest public void testReopenedDailyRetainsInkStampCancellationAndExportPixels() throws Exception {

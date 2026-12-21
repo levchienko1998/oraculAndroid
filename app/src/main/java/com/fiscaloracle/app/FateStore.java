@@ -2,7 +2,7 @@ package com.fiscaloracle.app;
 
 import android.content.SharedPreferences;
 
-/** A shop styles the document; it never participates in content selection. */
+/** The stamp keeps each document's original look even when the selected shop changes. */
 enum FateStore {
     CLASSIC("classic", "Классический", "", "", "", 0, 0, 0),
     HOPE("hope", "Киоск надежды", "+ H-01 · ", "+ H-01 · ВЕРЮ В ТЕБЯ +",
@@ -13,7 +13,10 @@ enum FateStore {
             "Инспектор Пауза", "Мистер План Б", "Архивариус"),
     NIGHT("night", "Круглосуточный отдел случайностей", "* N-03 · ", "* N-03 · 24/7 *",
             "Заходи в любое время. Мы не спим.", 0xffeef0ff, 0xff1d2445, 0xff414590,
-            "Полночь", "Неон", "Ночная смена");
+            "Полночь", "Неон", "Ночная смена"),
+    NEW_YEAR("newYear", "Новогодняя лавка", "* Y-04 · ", "* Y-04 · С НОВЫМ ГОДОМ *",
+            "Сдача — горсть конфетти.", 0xfffff7e4, 0xff123b32, 0xffa72735,
+            "Мандаринка", "Снежок", "Пан Гирлянда");
 
     static final String PREFERENCE = "fate_store";
     final String key;

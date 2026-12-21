@@ -28,7 +28,9 @@ final class ShareCard {
         storeStamp = classic ? "" : raw[raw.length - 2];
         List<Line> choices = new ArrayList<>();
         if (!forecast.isEmpty()) {
-            choices.add(new Line(language, forecast, -1, 0, false, ReceiptArchiveRecord.isAnswer(record.receipt)));
+            String label = ReceiptArchiveRecord.isAnswer(record.receipt) ? "Ответ"
+                    : NewYear.isWish(record.receipt) ? "Чек желаний" : "Предсказание";
+            choices.add(new Line(language, forecast, -1, 0, false, label));
         }
         String header = null;
         int itemNumber = 0;
@@ -37,7 +39,7 @@ final class ShareCard {
             if (header == null && AppLanguage.startsWith(row, "ЧЕК N")) header = row;
             String name = ReceiptArchiveRecord.itemDisplayName(row);
             if (!name.isEmpty()) {
-                choices.add(new Line(language, name, i, ++itemNumber, record.canceledLines.contains(i), false));
+                choices.add(new Line(language, name, i, ++itemNumber, record.canceledLines.contains(i), "Позиция"));
             }
         }
         number = header != null ? header : language.text("ЧЕК");
@@ -52,20 +54,21 @@ final class ShareCard {
         final boolean canceled;
         final int index; // Original line index, not the item's display name or its position in the picker.
         private final int itemNumber;
+        private final String labelKey;
 
-        private Line(AppLanguage language, String body, int index, int itemNumber, boolean canceled, boolean answer) {
+        private Line(AppLanguage language, String body, int index, int itemNumber, boolean canceled, String labelKey) {
             this.index = index;
             this.body = body;
             this.itemNumber = itemNumber;
             this.canceled = canceled;
-            disclaimer = answer ? language.text("Это шутка, а не совет.") : "";
-            label = language.text(answer ? "Ответ" : index == -1 ? "Предсказание" : "Позиция")
-                    .toUpperCase(Locale.ROOT);
+            this.labelKey = labelKey;
+            disclaimer = "Ответ".equals(labelKey) ? language.text("Это шутка, а не совет.") : "";
+            label = language.text(labelKey).toUpperCase(Locale.ROOT);
             canceledLabel = language.text("[СТОРНО]").replace("[", "").replace("]", "");
         }
 
         String menuTitle(AppLanguage ui) {
-            if (index == -1) return ui.text(disclaimer.isEmpty() ? "Предсказание" : "Ответ");
+            if (index == -1) return ui.text(labelKey);
             return itemNumber + ". " + (canceled ? ui.text("[СТОРНО]") + " " : "") + body;
         }
 

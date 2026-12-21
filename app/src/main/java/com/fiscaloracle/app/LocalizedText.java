@@ -145,6 +145,26 @@ final class LocalizedText {
         add("Неон", "Neon", "Неон");
         add("Ночная смена", "Night Shift", "Нічна зміна");
         add("Заходи в любое время. Мы не спим.", "Come by anytime. We never sleep.", "Заходь будь-коли. Ми не спимо.");
+        add("Новогодняя лавка", "New Year Shop", "Новорічна крамниця");
+        add("* Y-04 · С НОВЫМ ГОДОМ *", "* Y-04 · HAPPY NEW YEAR *", "* Y-04 · З НОВИМ РОКОМ *");
+        add("Мандаринка", "Clementine", "Мандаринка");
+        add("Снежок", "Snowball", "Сніжок");
+        add("Пан Гирлянда", "Mr. Twinkle", "Пан Гірлянда");
+        add("Сдача — горсть конфетти.", "Your change is a handful of confetti.", "Решта — жменя конфеті.");
+        add("Чек желаний", "Wish receipt", "Чек бажань");
+        add("ИТОГО: одно заветное желание", "TOTAL: one heartfelt wish", "РАЗОМ: одне заповітне бажання");
+        add("ОПЛАТА: искра надежды", "PAYMENT: a spark of hope", "ОПЛАТА: іскра надії");
+        add("Загадай желание и сохрани чек.", "Make a wish and keep the receipt.", "Загадай бажання та збережи чек.");
+        add("Праздничная касса, новые товары и отдельный чек желаний. Сменить магазин можно в настройках.",
+                "A festive till, seasonal items and a separate wish receipt. Switch shops anytime in Settings.",
+                "Святкова каса, нові товари й окремий чек бажань. Змінити магазин можна в налаштуваннях.");
+        add("Не сейчас", "Not now", "Не зараз");
+        add("Мандариновый снег", "Clementine snow", "Мандариновий сніг");
+        add("Карманная ёлка", "Pocket fir tree", "Кишенькова ялинка");
+        add("Тёплая гирлянда", "Warm fairy lights", "Тепла гірлянда");
+        add("Звезда в подарок", "A star for you", "Зірка в подарунок");
+        add("В новом году найдётся время для себя.", "The new year will bring time for yourself.", "У новому році знайдеться час для себе.");
+        add("Впереди тёплый вечер с любимой музыкой.", "A cozy evening with your favorite music awaits.", "Попереду теплий вечір з улюбленою музикою.");
         add("Ежедневное напоминание", "Daily reminder", "Щоденне нагадування");
         add("Время", "Time", "Час");
         add("Уведомления отключены · Настройки Android", "Notifications off · Android settings", "Сповіщення вимкнено · Налаштування Android");

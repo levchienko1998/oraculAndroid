@@ -2,6 +2,19 @@ plugins {
     id "com.android.application"
 }
 
+// Release is unsigned by default. Opt in explicitly; never substitute a debug key.
+def signRelease = providers.gradleProperty("oraculSignRelease").orNull
+if (signRelease != null && signRelease != "true") {
+    throw new GradleException("Use -PoraculSignRelease=true to sign, or omit the option for an unsigned build.")
+}
+def signingValue = { String name ->
+    def value = providers.environmentVariable(name).orNull
+    if (value == null || value.trim().isEmpty()) {
+        throw new GradleException("Missing " + name + " for release signing.")
+    }
+    return value
+}
+
 android {
     namespace "com.fiscaloracle.app"
     compileSdk 36
@@ -16,6 +29,33 @@ android {
         versionCode 1
         versionName "0.1.0"
         testInstrumentationRunner "android.test.InstrumentationTestRunner"
+    }
+
+    if (signRelease != null) {
+        def keystore = new File(signingValue("ORACUL_UPLOAD_KEYSTORE"))
+        if (!keystore.isAbsolute() || !keystore.isFile() ||
+                keystore.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath())) {
+            throw new GradleException("ORACUL_UPLOAD_KEYSTORE must be an absolute path to a file outside the project.")
+        }
+        signingConfigs {
+            upload {
+                storeFile keystore
+                storePassword signingValue("ORACUL_UPLOAD_STORE_PASSWORD")
+                keyAlias signingValue("ORACUL_UPLOAD_KEY_ALIAS")
+                keyPassword signingValue("ORACUL_UPLOAD_KEY_PASSWORD")
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.upload
+    }
+
+    buildTypes {
+        // For direct installation over local test builds, never for Play distribution.
+        beta {
+            initWith release
+            debuggable false
+            signingConfig signingConfigs.debug
+            versionNameSuffix "-beta.2"
+        }
     }
 
     compileOptions {

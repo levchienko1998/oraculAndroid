@@ -48,6 +48,16 @@ final class FateStamp extends View {
             canvas.drawRect(frame, paint);
             frame.inset(height * .075f, height * .075f);
             canvas.drawRect(frame, paint);
+        } else if (store == FateStore.NEW_YEAR) {
+            canvas.drawRoundRect(frame, height * .15f, height * .15f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            float r = height * .075f;
+            for (float y : new float[]{frame.top, frame.bottom}) {
+                canvas.save();
+                canvas.rotate(45, cx, y);
+                canvas.drawRect(cx - r, y - r, cx + r, y + r, paint);
+                canvas.restore();
+            }
         } else {
             paint.setPathEffect(new DashPathEffect(new float[]{height * .18f, height * .10f}, 0));
             canvas.drawRect(frame, paint);

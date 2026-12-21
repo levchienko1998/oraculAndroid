@@ -30,7 +30,9 @@ final class ShareCardRenderer {
     static Bitmap render(ShareCard card, ShareCard.Line line, boolean story) {
         Bitmap image = Bitmap.createBitmap(WIDTH, story ? 1920 : WIDTH, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(image);
-        canvas.drawColor(0xff161615);
+        boolean festive = FateStore.stampStyle(card.storeStamp) == FateStore.NEW_YEAR;
+        canvas.drawColor(festive ? NewYearLights.BACKDROP : 0xff161615);
+        if (festive) NewYearLights.draw(canvas, WIDTH, story ? 100 : 54);
         canvas.translate(0, story ? 220 : 64);
         int height = story ? 1480 : PAPER_WIDTH;
         drawPaper(canvas, height, card.paperColor);
