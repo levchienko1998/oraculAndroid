@@ -160,7 +160,7 @@ public class LocalizationTest extends ActivityInstrumentationTestCase2<MainActiv
         choose("en");
         assertEquals(AppLanguage.RUSSIAN, AppLanguage.forReceipt(old));
         assertEquals(old, store.read().get(0).receipt);
-        assertTrue(store.record(old).shareText().contains("[СТОРНО]"));
+        assertTrue(store.record(old).shareText().contains("[ОТМЕНЕНО]"));
         assertEquals("Старый текст.", field(history(old), "prediction"));
         View archive = (View) invoke("createHistoryView", new Class<?>[]{List.class, Runnable.class},
                 Collections.emptyList(), (Runnable) () -> {});

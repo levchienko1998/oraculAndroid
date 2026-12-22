@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private ReceiptArchiveStore archiveStore;
     private AlertDialog historyDialog;
+    private Dialog settingsDialog;
     private ArchiveTransferDialog archiveTransfer;
     private SharePreviewDialog sharePreview;
     private Dialog anomalyGallery;
@@ -193,6 +194,17 @@ public class MainActivity extends Activity {
         final String title;
         final ReceiptVisualStyle style;
         final int badgeColor;
+
+        int icon() {
+            switch (this) {
+                case PAYMENT_DECLINED: return R.drawable.badge_declined;
+                case FATE_REFUND: return R.drawable.badge_refund;
+                case FUTURE_RECEIPT: return R.drawable.badge_future;
+                case SERVICE_DOCUMENT: return R.drawable.badge_service;
+                case NOT_FOR_YOU: return R.drawable.badge_secret;
+                default: throw new AssertionError(this);
+            }
+        }
 
         RareReceiptType(String code, String title, ReceiptVisualStyle style, int badgeColor) {
             this.code = code;
@@ -475,13 +487,15 @@ public class MainActivity extends Activity {
         migrateAnomalyCollection();
         buildUi();
         enterImmersiveMode();
-        restoreTodayReceipt();
+        if (DailyReminder.OPEN_DAILY.equals(getIntent().getAction())) restoreTodayReceipt();
+        else restoreRoll(archiveStore.lastPrintedToday(todayKey()));
         updateButtons();
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!DailyReminder.OPEN_DAILY.equals(intent.getAction())) return;
+        if (settingsDialog != null) settingsDialog.dismiss();
         if (askDialog != null) askDialog.dismiss();
         if (invitation != null) invitation.dismiss();
         settlePrinter();
@@ -501,6 +515,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (settingsDialog != null) settingsDialog.dismiss();
         if (archiveTransfer != null) archiveTransfer.dismiss();
         if (historyDialog != null) historyDialog.dismiss();
         if (askDialog != null) askDialog.dismiss();
@@ -657,10 +672,15 @@ public class MainActivity extends Activity {
 
         LinearLayout brand = new LinearLayout(this);
         brand.setGravity(Gravity.CENTER);
-        brand.setMinimumHeight(dp(34));
+        brand.setMinimumHeight(dp(44));
+        brand.setContentDescription(t("Открыть коллекцию и выбрать значок"));
+        brand.setFocusable(true);
+        brand.setOnClickListener(v -> {
+            if (!isPrinting && !isTearing) showAnomalyCollection(() -> {});
+        });
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleParams.bottomMargin = dp(8);
+        titleParams.bottomMargin = dp(2);
         root.addView(brand, titleParams);
 
         TextView title = new TextView(this);
@@ -669,6 +689,8 @@ public class MainActivity extends Activity {
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setGravity(Gravity.CENTER);
+        title.setCompoundDrawablesWithIntrinsicBounds(0, 0, android.R.drawable.arrow_down_float, 0);
+        title.setCompoundDrawablePadding(dp(5));
         brand.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         terminalBadge = archiveText("", 12, Typeface.BOLD, COLOR_INK);
@@ -689,6 +711,10 @@ public class MainActivity extends Activity {
         root.addView(statusText, statusParams);
 
         printer = new FrameLayout(this);
+        printer.setContentDescription(t("Магазины судьбы"));
+        printer.setOnClickListener(v -> {
+            if (!isPrinting && !isTearing) storePicker(null).show();
+        });
         LinearLayout.LayoutParams printerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(50)
@@ -723,7 +749,7 @@ public class MainActivity extends Activity {
         slotParams.setMargins(dp(20), 0, dp(20), dp(7));
         printer.addView(printerSlot, slotParams);
 
-        receiptScroll = new ScrollView(this);
+        receiptScroll = new ReceiptScroll();
         receiptScroll.setFillViewport(true);
         receiptScroll.setClipToOutline(false);
         receiptScroll.setClipToPadding(false);
@@ -906,7 +932,11 @@ public class MainActivity extends Activity {
     }
 
     private void restoreTodayReceipt() {
-        currentReceipt = ReceiptArchiveStore.dailyReceipt(prefs, todayKey());
+        restoreRoll(ReceiptArchiveStore.dailyReceipt(prefs, todayKey()));
+    }
+
+    private void restoreRoll(String receipt) {
+        currentReceipt = receipt;
         receiptView.setReceipt(currentReceipt.isEmpty() ? blankReceipt() : currentReceipt);
         statusText.setVisibility(View.GONE);
         refreshReceiptExtras(false);
@@ -959,6 +989,7 @@ public class MainActivity extends Activity {
         askDialog = new AlertDialog.Builder(this)
                 .setTitle(t("Спроси кассу"))
                 .setMessage(t("Загадай вопрос, на который можно ответить «да» или «нет». Вводить его не нужно.")
+                        + "\n\n" + t("Спрашивай сколько угодно. Один раз в день печатается только чек дня.")
                         + "\n\n" + t("Это шутка, а не совет."))
                 .setNegativeButton(t("ОТМЕНА"), null)
                 .setPositiveButton(t("Пробить ответ"), (dialog, which) -> {
@@ -1063,6 +1094,7 @@ public class MainActivity extends Activity {
             displayedReceiptBuilder.append(receipt);
             receiptView.setReceipt(receipt);
             finishReceiptPrint();
+            if (foreground && prefs.getBoolean(KEY_PRINTER_SOUND, false)) printerFeedback.playFeed();
             return;
         }
 
@@ -1109,10 +1141,13 @@ public class MainActivity extends Activity {
         updateButtons();
     }
 
-    private boolean printerMotionEnabled() {
-        boolean systemMotion = Build.VERSION.SDK_INT >= 26 ? ValueAnimator.areAnimatorsEnabled()
+    private boolean systemMotionEnabled() {
+        return Build.VERSION.SDK_INT >= 26 ? ValueAnimator.areAnimatorsEnabled()
                 : Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;
-        return systemMotion && !prefs.getBoolean(KEY_REDUCE_MOTION, false)
+    }
+
+    private boolean printerMotionEnabled() {
+        return systemMotionEnabled() && !prefs.getBoolean(KEY_REDUCE_MOTION, false)
                 && !PRINT_SPEED_INSTANT.equals(prefs.getString(KEY_PRINT_SPEED, PRINT_SPEED_NORMAL));
     }
 
@@ -1170,6 +1205,7 @@ public class MainActivity extends Activity {
         if (generation != printGeneration || !isTearing) return;
         // The one-shot tear sound is independent of motion and may still be playing.
         cancelPrinterEffects(false);
+        prefs.edit().remove(ReceiptArchiveStore.LAST_PRINT).apply();
         currentReceipt = "";
         displayedReceiptBuilder.setLength(0);
         receiptView.resetReceiptInteractions();
@@ -1211,6 +1247,65 @@ public class MainActivity extends Activity {
                 default: return false;
             }
         });
+    }
+
+    // Track the pointer in the fixed viewport: the paper underneath moves with the finger.
+    // Once scrolling wins we never tear, and a horizontal swipe cancels any offer tap.
+    private final class ReceiptScroll extends ScrollView {
+        private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        private float startX, startY;
+        private boolean tracking, tearing;
+
+        ReceiptScroll() { super(MainActivity.this); }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                tearing = false;
+                tracking = foreground && !isPrinting && !isTearing && !currentReceipt.isEmpty();
+                startX = event.getX();
+                startY = event.getY();
+            }
+            if (!tracking) return super.dispatchTouchEvent(event);
+            float dx = event.getX() - startX;
+            float dy = Math.abs(event.getY() - startY);
+            if (event.getPointerCount() > 1 || action == MotionEvent.ACTION_CANCEL ||
+                    !foreground || isPrinting || isTearing || currentReceipt.isEmpty()) {
+                tracking = false;
+                if (tearing) {
+                    if (!isTearing) resetPaper();
+                    return true;
+                }
+                return super.dispatchTouchEvent(event);
+            }
+            if (!tearing && action == MotionEvent.ACTION_MOVE && Math.hypot(dx, dy) > slop) {
+                if (dx <= dy * 1.5f) {
+                    tracking = false;
+                    return super.dispatchTouchEvent(event);
+                }
+                tearing = true;
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            if (!tearing) return super.dispatchTouchEvent(event);
+            if (action == MotionEvent.ACTION_UP) {
+                tracking = false;
+                if (dx >= Math.min(dp(90), getWidth() * .30f) && dx > dy * 1.5f) tearReceipt();
+                else resetPaper();
+            } else if (printerMotionEnabled()) {
+                float travel = Math.max(0, Math.min(dx, dp(120)));
+                receiptView.setTranslationX(travel);
+                receiptView.setRotation(travel / dp(40));
+            }
+            return true;
+        }
+
+        private void resetPaper() {
+            receiptView.setTranslationX(0);
+            receiptView.setRotation(0);
+        }
     }
 
     private boolean supportMode() {
@@ -2131,6 +2226,8 @@ public class MainActivity extends Activity {
         terminalBadge.setText(badge == null ? "" : badge.code);
         terminalBadge.setContentDescription(badge == null ? null : badge.code + " · " + t(badge.title));
         if (badge == null) return;
+        terminalBadge.setCompoundDrawablesWithIntrinsicBounds(badge.icon(), 0, 0, 0);
+        terminalBadge.setCompoundDrawablePadding(dp(4));
         terminalBadge.setBackground(rounded(badge.badgeColor, 5, COLOR_INK, 1));
     }
 
@@ -2203,7 +2300,8 @@ public class MainActivity extends Activity {
             String name = ReceiptTheme.fromKey(theme.key).label(language());
             title = supportMode() ? name + " · " + title : name;
         }
-        printerLabel.setText(title.toUpperCase(Locale.ROOT));
+        printerLabel.setText(title.toUpperCase(Locale.ROOT) + "  ▾");
+        printer.setContentDescription(t("Магазины судьбы") + ": " + title);
     }
 
     private void updateThemeButton(Button button) {
@@ -2254,7 +2352,7 @@ public class MainActivity extends Activity {
                     View choice = choices.findViewById(choices.getCheckedRadioButtonId());
                     FateStore store = (FateStore) choice.getTag();
                     chooseStore(store);
-                    button.setText(storeButtonTitle());
+                    if (button != null) button.setText(storeButtonTitle());
                 })
                 .create();
     }
@@ -2318,8 +2416,18 @@ public class MainActivity extends Activity {
         permissions.setTextSize(13);
         permissions.setOnClickListener(view -> startActivity(DailyReminder.notificationSettings(this)));
         panel.addView(permissions, matchWrap());
+        TextView status = makeReceiptDialogText("", 12, COLOR_TEAL, false, Gravity.START);
+        panel.addView(status, matchWrap());
+        Button test = makeButton(t("Проверить уведомления"), COLOR_PANEL, COLOR_TEAL);
+        test.setTextSize(14);
+        test.setOnClickListener(v -> {
+            boolean sent = DailyReminder.sendTest(this, prefs);
+            Toast.makeText(this, sent ? t("Тест отправлен. Проверьте уведомления.")
+                    : t("Не удалось отправить. Проверьте настройки Android."), Toast.LENGTH_SHORT).show();
+        });
+        panel.addView(test, matchWrap());
         panel.addView(makeReceiptDialogText(
-                t("Местное время. Android может доставить уведомление чуть позже."),
+                t("Местное время. В режиме энергосбережения Android может задержать уведомление."),
                 11, COLOR_MUTED, false, Gravity.START), matchWrap());
         LinearLayout.LayoutParams widgetParams = matchWrap();
         widgetParams.topMargin = dp(10);
@@ -2334,6 +2442,10 @@ public class MainActivity extends Activity {
             time.setText(String.format(Locale.ROOT, "%s · %02d:%02d  ▾",
                     t("Время"), minute / 60, minute % 60));
             permissions.setVisibility(DailyReminder.blocked(this, prefs) ? View.VISIBLE : View.GONE);
+            boolean on = DailyReminder.enabled(prefs);
+            status.setVisibility(on ? View.VISIBLE : View.GONE);
+            status.setText(on ? DailyReminder.status(prefs) : "");
+            test.setVisibility(on && !DailyReminder.blocked(this, prefs) ? View.VISIBLE : View.GONE);
         };
         refresh.run();
         reminder.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -2375,6 +2487,10 @@ public class MainActivity extends Activity {
     private void showSettingsDialog() {
         settlePrinter();
         Dialog dialog = new Dialog(this);
+        settingsDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (settingsDialog == dialog) settingsDialog = null;
+        });
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         ScrollView scrollView = new ScrollView(this);
@@ -2474,9 +2590,11 @@ public class MainActivity extends Activity {
         soundSwitch.setOnCheckedChangeListener((button, checked) -> {
             settlePrinter();
             prefs.edit().putBoolean(KEY_PRINTER_SOUND, checked).apply();
-            if (checked && foreground) printerFeedback.warmUp();
+            if (checked && foreground) printerFeedback.playFeed();
         });
         panel.addView(soundSwitch, matchWrap());
+        panel.addView(makeReceiptDialogText(t("При включении прозвучит образец. Проверь громкость медиа и отключи беззвучный режим."),
+                12, COLOR_MUTED, false, Gravity.START), matchWrap());
 
         offersSwitch.setOnCheckedChangeListener((button, checked) -> {
             // Displaying the effective state in support mode must not change the saved preference.
@@ -2490,8 +2608,6 @@ public class MainActivity extends Activity {
                 t("УМЕНЬШИТЬ АНИМАЦИЮ"),
                 prefs.getBoolean(KEY_REDUCE_MOTION, false)
         );
-        motionSwitch.setOnCheckedChangeListener((button, checked) ->
-                prefs.edit().putBoolean(KEY_REDUCE_MOTION, checked).apply());
         panel.addView(motionSwitch, matchWrap());
 
         TextView speedLabel = makeReceiptDialogText(
@@ -2519,16 +2635,36 @@ public class MainActivity extends Activity {
             speedButton.setPadding(dp(3), 0, dp(3), 0);
             styleSpeedButton(speedButton, speedValue.equals(selectedSpeed));
             speedButtons[i] = speedButton;
-            speedButton.setOnClickListener(view -> {
-                prefs.edit().putString(KEY_PRINT_SPEED, speedValue).apply();
-                for (int j = 0; j < speedButtons.length; j++) {
-                    styleSpeedButton(speedButtons[j], speedValues[j].equals(speedValue));
-                }
-            });
             speedRow.addView(speedButton, rowButtonParams(i == 0 ? 0 : dp(3),
                     i == speedValues.length - 1 ? 0 : dp(3)));
         }
         panel.addView(speedRow, matchWrap());
+        TextView motionHint = makeReceiptDialogText("", 12, COLOR_MUTED, false, Gravity.START);
+        panel.addView(motionHint, matchWrap());
+        Runnable refreshMotion = () -> {
+            boolean reduced = motionSwitch.isChecked();
+            boolean system = systemMotionEnabled();
+            for (Button speed : speedButtons) {
+                speed.setEnabled(system && !reduced);
+                speed.setAlpha(speed.isEnabled() ? 1f : .55f);
+            }
+            motionHint.setText(!system ? t("Android отключил анимации. Проверь настройки анимации и энергосбережения.")
+                    : reduced ? t("Движение уменьшено: чек появляется сразу. Выключи этот режим для печати по строкам.")
+                    : printerMotionEnabled() ? t("Чек печатается по строкам.") : t("Чек появится сразу, без анимации."));
+        };
+        motionSwitch.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(KEY_REDUCE_MOTION, checked).apply();
+            refreshMotion.run();
+        });
+        for (int i = 0; i < speedButtons.length; i++) {
+            final int index = i;
+            speedButtons[i].setOnClickListener(v -> {
+                prefs.edit().putString(KEY_PRINT_SPEED, speedValues[index]).apply();
+                for (int j = 0; j < speedButtons.length; j++) styleSpeedButton(speedButtons[j], j == index);
+                refreshMotion.run();
+            });
+        }
+        refreshMotion.run();
 
         TextView operationsLabel = makeReceiptDialogText(
                 t("СЕРВИСНЫЕ ОПЕРАЦИИ"),
@@ -2791,6 +2927,7 @@ public class MainActivity extends Activity {
                 .remove(ReceiptArchiveStore.METADATA)
                 .remove(ReceiptArchiveStore.LAST_DAY)
                 .remove(ReceiptArchiveStore.LAST_RECEIPT)
+                .remove(ReceiptArchiveStore.LAST_PRINT)
                 .remove(ReceiptArchiveStore.LAST_ANSWER_ID)
                 .remove(KEY_RARE_RECEIPT_COUNT)
                 .remove(KEY_RECENT_RARE_TYPES)
@@ -2848,8 +2985,8 @@ public class MainActivity extends Activity {
         Dialog dialog = new Dialog(this);
         LinearLayout paper = new LinearLayout(this);
         paper.setOrientation(LinearLayout.VERTICAL);
-        paper.setPadding(dp(22), dp(20), dp(22), dp(18));
-        paper.setBackground(rounded(COLOR_PAPER, 3, Color.rgb(108, 98, 82), 1));
+        paper.setPadding(dp(18), dp(20), dp(18), dp(16));
+        paper.setBackground(rounded(COLOR_PAPER, 18));
 
         TextView serviceLabel = makeReceiptDialogText(
                 t("СЛУЖЕБНАЯ ОПЕРАЦИЯ"),
@@ -2872,8 +3009,8 @@ public class MainActivity extends Activity {
         paper.addView(title, titleParams);
 
         TextView note = makeReceiptDialogText(
-                t("Выберите позицию, пока старший кассир не смотрит."),
-                12,
+                t("Выбери товар, чтобы вычеркнуть его из чека. Вернуть его не получится."),
+                14,
                 Color.rgb(95, 88, 75),
                 false,
                 Gravity.CENTER
@@ -2882,24 +3019,31 @@ public class MainActivity extends Activity {
         noteParams.setMargins(0, 0, 0, dp(12));
         paper.addView(note, noteParams);
 
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout choices = new LinearLayout(this);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(choices, matchWrap());
+        paper.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1f));
         for (ReceiptItem item : items) {
-            TextView itemView = makeReceiptDialogText(
-                    "1 x " + item.displayName + t("    0.00\nНАЖАТЬ ДЛЯ СТОРНО"),
-                    13,
-                    COLOR_INK,
-                    true,
-                    Gravity.START | Gravity.CENTER_VERTICAL
-            );
-            itemView.setPadding(dp(12), dp(9), dp(12), dp(9));
-            itemView.setBackground(rounded(Color.rgb(250, 242, 224), 2,
-                    Color.rgb(181, 168, 143), 1));
+            LinearLayout itemView = new LinearLayout(this);
+            itemView.setGravity(Gravity.CENTER_VERTICAL);
+            itemView.setMinimumHeight(dp(54));
+            itemView.setPadding(dp(12), dp(10), dp(12), dp(10));
+            itemView.setBackground(rounded(Color.WHITE, 10, Color.rgb(218, 211, 197), 1));
+            itemView.setContentDescription(t("Отменить товар") + ": " + item.displayName);
+            itemView.setFocusable(true);
+            itemView.addView(makeReceiptDialogText(item.displayName, 14, COLOR_INK, true, Gravity.START),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            TextView cross = makeReceiptDialogText("×", 20, Color.rgb(161, 36, 38), true, Gravity.CENTER);
+            cross.setBackground(rounded(Color.rgb(255, 230, 221), 16));
+            itemView.addView(cross, dp(32), dp(32));
             itemView.setOnClickListener(view -> {
                 dialog.dismiss();
                 cancelReceiptItem(item);
             });
             LinearLayout.LayoutParams itemParams = matchWrap();
             itemParams.setMargins(0, 0, 0, dp(7));
-            paper.addView(itemView, itemParams);
+            choices.addView(itemView, itemParams);
         }
 
         TextView dismissButton = makeReceiptDialogText(
@@ -2910,7 +3054,7 @@ public class MainActivity extends Activity {
                 Gravity.CENTER
         );
         dismissButton.setPadding(dp(12), dp(11), dp(12), dp(11));
-        dismissButton.setBackground(rounded(COLOR_PAPER, 3, COLOR_RED, 1));
+        dismissButton.setBackground(rounded(COLOR_PAPER, 10, COLOR_RED, 1));
         dismissButton.setOnClickListener(view -> dialog.dismiss());
         LinearLayout.LayoutParams dismissParams = matchWrap();
         dismissParams.setMargins(0, dp(5), 0, 0);
@@ -3399,7 +3543,11 @@ public class MainActivity extends Activity {
         code.setPadding(dp(8), dp(6), dp(8), dp(6));
         code.setBackground(rounded(unlocked ? type.badgeColor : Color.TRANSPARENT,
                 5, unlocked ? COLOR_INK : COLOR_MUTED, 1));
-        if (unlocked) code.setRotation(-5f);
+        if (unlocked) {
+            code.setCompoundDrawablesWithIntrinsicBounds(0, type.icon(), 0, 0);
+            code.setCompoundDrawablePadding(dp(4));
+            code.setRotation(-5f);
+        }
         header.addView(code);
         LinearLayout details = new LinearLayout(this);
         details.setOrientation(LinearLayout.VERTICAL);
@@ -3563,7 +3711,7 @@ public class MainActivity extends Activity {
         }
 
         if (!receipt.state.canceledLines.isEmpty()) {
-            TextView canceled = archiveText(t("СТОРНО: ") + receipt.state.canceledLines.size()
+            TextView canceled = archiveText(t("Отменено: ") + receipt.state.canceledLines.size()
                     + t(" поз. · изменения сохранены"), 12, Typeface.BOLD, COLOR_RED);
             card.addView(canceled, matchWrap());
         }
@@ -4206,12 +4354,12 @@ public class MainActivity extends Activity {
         if (visibleThemeButton != null) updateThemeButton(visibleThemeButton);
         boolean enabled = !isPrinting && !isTearing;
         updateShopControls(enabled);
-        boolean dailyDone = isDailyDone();
+        String daily = ReceiptArchiveStore.dailyReceipt(prefs, todayKey());
+        boolean dailyDone = !daily.isEmpty();
         boolean hasReceipt = !currentReceipt.isEmpty();
         boolean answer = ReceiptArchiveRecord.isAnswer(currentReceipt);
-        boolean wish = NewYear.isWish(currentReceipt);
 
-        dailyButton.setVisibility(!dailyDone || !hasReceipt || answer || wish ? View.VISIBLE : View.GONE);
+        dailyButton.setVisibility(!dailyDone || !daily.equals(currentReceipt) ? View.VISIBLE : View.GONE);
         receiptActions.setVisibility(View.VISIBLE);
         dailyButton.setEnabled(enabled);
         dailyButton.setText(dailyDone ? t("Открыть чек дня") : t("Пробить чек дня"));

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="uk" data-sheet="oracul-android-0.1.0-beta.2-v1">
+<html lang="uk" data-sheet="oracul-android-0.1.0-beta.3-v1">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -93,7 +93,7 @@ textarea{resize:vertical}
 <header>
  <div class="brand mono"><span>ФІСКАЛЬНИЙ ОРАКУЛ</span><span class="barcode" aria-hidden="true"></span></div>
  <h1>Чекліст для Android</h1>
- <p>Версія <span id="version">0.1.0-beta.2</span> · 35–45 хв сьогодні та 10 хв завтра</p>
+ <p>Версія <span id="version">0.1.0-beta.3</span> · 35–45 хв сьогодні та 10 хв завтра</p>
 </header>
 <nav aria-label="Прогрес і фільтри">
  <div class="metric"><span>Перевірено <span id="counter" aria-live="polite">0 / 140</span></span><span class="mono" id="percent">0%</span></div>
@@ -142,7 +142,7 @@ textarea{resize:vertical}
 <li class="item" id="q2-3"><div class="row"><label><input type="checkbox"><span>Перевірити, чи весь текст читається.</span></label></div></li>
 <li class="item" id="q2-4"><div class="row"><label><input type="checkbox"><span>Швидко натиснути кнопку друку кілька разів — дублікати не створюються.</span></label></div></li>
 <li class="item" id="q2-5"><div class="row"><label><input type="checkbox"><span>Відірвати чек кнопкою.</span></label></div></li>
-<li class="item" id="q2-6"><div class="row"><label><input type="checkbox"><span>Відірвати наступний чек свайпом праворуч.</span></label></div></li>
+<li class="item" id="q2-6"><div class="row"><label><input type="checkbox"><span>Провести праворуч від середини чека — він відривається. Прокрутка вгору та вниз не відриває чек.</span></label></div></li>
 <li class="item" id="q2-7"><div class="row"><label><input type="checkbox"><span>Надрукувати 10–15 додаткових чеків.</span></label></div></li>
 <li class="item" id="q2-8"><div class="row"><label><input type="checkbox"><span>Оцінити, наскільки часто повторюються передбачення та товари.</span></label></div></li>
 <li class="item" id="q2-9"><div class="row"><label><input type="checkbox"><span>Перезапустити додаток — чек дня залишився тим самим.</span></label></div></li>
@@ -156,7 +156,7 @@ textarea{resize:vertical}
 <li class="item" id="q3-4"><div class="row"><label><input type="checkbox"><span>Відповіді не повторюються двічі поспіль.</span></label></div></li>
 <li class="item" id="q3-5"><div class="row"><label><input type="checkbox"><span>Відповіді зберігаються в архіві.</span></label></div></li>
 <li class="item" id="q3-6"><div class="row"><label><input type="checkbox"><span>Можна повернутися до початкового чека дня.</span></label></div></li>
-<li class="item" id="q3-7"><div class="row"><label><input type="checkbox"><span>Відповіді не витрачають денний ліміт.</span></label></div></li>
+<li class="item" id="q3-7"><div class="row"><label><input type="checkbox"><span>«Запитай касу» не має ліміту. Після кількох відповідей доступний той самий чек дня або його перший друк.</span></label></div></li>
 </ul></details>
 <details id="s4"><summary><span class="index">04</span><span class="label">Магазини долі</span><span class="cnt">0/8</span></summary>
 <ul>
@@ -201,10 +201,10 @@ textarea{resize:vertical}
 </ul></details>
 <details id="s6"><summary><span class="index">06</span><span class="label">Взаємодія з товарами</span><span class="cnt">0/6</span></summary>
 <ul>
-<li class="item" id="q6-1"><div class="row"><label><input type="checkbox"><span>Натиснути «ОХОРОНО, СКАСУВАННЯ!».</span></label></div></li>
+<li class="item" id="q6-1"><div class="row"><label><input type="checkbox"><span>Натиснути червоний хрестик. У вікні скасування зрозуміло, що натискання на товар викреслить його.</span></label></div></li>
 <li class="item" id="q6-2"><div class="row"><label><input type="checkbox"><span>Скасувати конкретний товар.</span></label></div></li>
 <li class="item" id="q6-3"><div class="row"><label><input type="checkbox"><span>Перевірити перекреслення позиції.</span></label></div></li>
-<li class="item" id="q6-4"><div class="row"><label><input type="checkbox"><span>Скасування зберігається після перезапуску.</span></label></div></li>
+<li class="item" id="q6-4"><div class="row"><label><input type="checkbox"><span>Скасувати товар в додатковому чеку. Не відриваючи чек, перезапустити застосунок сьогодні. Відкрився саме цей чек із викресленим товаром. Кнопка «Відкрити чек дня» повертає до чека дня.</span></label></div></li>
 <li class="item" id="q6-5"><div class="row"><label><input type="checkbox"><span>Перевірити додаткові рекомендовані товари.</span></label></div></li>
 <li class="item" id="q6-6"><div class="row"><label><input type="checkbox"><span>Переконатися, що повторне натискання не дублює дію.</span></label></div></li>
 </ul></details>
@@ -229,7 +229,7 @@ textarea{resize:vertical}
 <li class="item" id="q8-3"><div class="row"><label><input type="checkbox"><span>Лічильник знахідок правильний.</span></label></div></li>
 <li class="item" id="q8-4"><div class="row"><label><input type="checkbox"><span>Можна встановити отриманий значок.</span></label></div></li>
 <li class="item" id="q8-5"><div class="row"><label><input type="checkbox"><span>Значок відображається на головному екрані.</span></label></div></li>
-<li class="item" id="q8-6"><div class="row"><label><input type="checkbox"><span>Значок можна змінити або зняти.</span></label></div></li>
+<li class="item" id="q8-6"><div class="row"><label><input type="checkbox"><span>Натиснути заголовок «Фіскальний Оракул» на касі. Вибрати, змінити й зняти знайдений значок без переходу в архів.</span></label></div></li>
 </ul></details>
 <details id="s9"><summary><span class="index">09</span><span class="label">Поширення чеків</span><span class="cnt">0/11</span></summary>
 <ul>
@@ -249,19 +249,19 @@ textarea{resize:vertical}
 </ul></details>
 <details id="s10"><summary><span class="index">10</span><span class="label">Налаштування</span><span class="cnt">0/7</span></summary>
 <ul>
-<li class="item" id="q10-1"><div class="row"><label><input type="checkbox"><span>Увімкнути та вимкнути звук принтера.</span></label></div></li>
-<li class="item" id="q10-2"><div class="row"><label><input type="checkbox"><span>Перевірити звук у беззвучному режимі телефону.</span></label></div></li>
+<li class="item" id="q10-1"><div class="row"><label><input type="checkbox"><span>Зі звичайним звуковим профілем і ненульовою гучністю медіа увімкнути звук принтера. Чути зразок, звук друку й відриву. Після вимкнення звуку немає.</span></label></div></li>
+<li class="item" id="q10-2"><div class="row"><label><input type="checkbox"><span>У тихому режимі та «Не турбувати» принтер не звучить. Після повернення до звичайного режиму звук відновлюється.</span></label></div></li>
 <li class="item" id="q10-3"><div class="row"><label><input type="checkbox"><span>Увімкнути та вимкнути вібрацію.</span></label></div></li>
 <li class="item" id="q10-4"><div class="row"><label><input type="checkbox"><span>Перевірити повільний, звичайний і миттєвий друк.</span></label></div></li>
-<li class="item" id="q10-5"><div class="row"><label><input type="checkbox"><span>Увімкнути зменшення анімації.</span></label></div></li>
+<li class="item" id="q10-5"><div class="row"><label><input type="checkbox"><span>Вимкнути «Зменшити рух», обрати звичайний друк і порівняти з миттєвим. Перевірити пояснення під швидкістю, якщо Android вимкнув анімації.</span></label></div></li>
 <li class="item" id="q10-6"><div class="row"><label><input type="checkbox"><span>Вимкнути додаткові товари.</span></label></div></li>
 <li class="item" id="q10-7"><div class="row"><label><input type="checkbox"><span>Перезапустити додаток — налаштування збереглися.</span></label></div></li>
 </ul></details>
 <details id="s11"><summary><span class="index">11</span><span class="label">Мови</span><span class="cnt">0/9</span></summary>
 <ul>
-<li class="item" id="q11-1"><div class="row"><label><input type="checkbox"><span>Українська.</span></label></div></li>
-<li class="item" id="q11-2"><div class="row"><label><input type="checkbox"><span>Англійська.</span></label></div></li>
-<li class="item" id="q11-3"><div class="row"><label><input type="checkbox"><span>Російська.</span></label></div></li>
+<li class="item" id="q11-1"><div class="row"><label><input type="checkbox"><span>Українська: скасування товару зрозуміле, в архіві видно «Скасовано».</span></label></div></li>
+<li class="item" id="q11-2"><div class="row"><label><input type="checkbox"><span>Англійська: зрозуміло, як викреслити товар. В архіві видно «Canceled».</span></label></div></li>
+<li class="item" id="q11-3"><div class="row"><label><input type="checkbox"><span>Російська: зрозуміло, як викреслити товар. В архіві видно «Отменено».</span></label></div></li>
 <li class="item" id="q11-4"><div class="row"><label><input type="checkbox"><span>Системна мова.</span></label></div></li>
 <li class="group">Для кожної мови</li>
 <li class="item" id="q11-5"><div class="row"><label><input type="checkbox"><span>Немає неперекладених кнопок.</span></label></div></li>
@@ -286,7 +286,7 @@ textarea{resize:vertical}
 <details id="s13"><summary><span class="index">13</span><span class="label">Віджет</span><span class="cnt">0/7</span></summary>
 <ul>
 <li class="item" id="q13-1"><div class="row"><label><input type="checkbox"><span>Знайти віджет у списку віджетів Android.</span></label></div></li>
-<li class="item" id="q13-2"><div class="row"><label><input type="checkbox"><span>Додати його на головний екран.</span></label></div></li>
+<li class="item" id="q13-2"><div class="row"><label><input type="checkbox"><span>Додати віджет та розтягнути його в ширину. Передбачення збільшується й залишається читабельним. Звузити віджет і перевірити довгий текст.</span></label></div></li>
 <li class="item" id="q13-3"><div class="row"><label><input type="checkbox"><span>Передбачення відповідає чеку дня.</span></label></div></li>
 <li class="item" id="q13-4"><div class="row"><label><input type="checkbox"><span>Натискання відкриває додаток.</span></label></div></li>
 <li class="item" id="q13-5"><div class="row"><label><input type="checkbox"><span>Додаткові чеки не замінюють передбачення дня.</span></label></div></li>
@@ -302,7 +302,7 @@ textarea{resize:vertical}
 <li class="item" id="q14-5"><div class="row"><label><input type="checkbox"><span>Дочекатися сповіщення — Android може трохи затримати доставку.</span></label></div></li>
 <li class="item" id="q14-6"><div class="row"><label><input type="checkbox"><span>Натиснути на сповіщення — відкривається каса.</span></label></div></li>
 <li class="item" id="q14-7"><div class="row"><label><input type="checkbox"><span>Перевірити нагадування після перезавантаження телефону.</span></label></div></li>
-<li class="item" id="q14-8"><div class="row"><label><input type="checkbox"><span>Перевірити в режимі енергозбереження.</span></label></div></li>
+<li class="item" id="q14-8"><div class="row"><label><input type="checkbox"><span>Увімкнути нагадування й натиснути «Перевірити сповіщення». Потім у режимі енергозбереження перевірити доставку за розкладом. Записати запланований та фактичний час, навіть якщо Android затримав сигнал.</span></label></div></li>
 <li class="item" id="q14-9"><div class="row"><label><input type="checkbox"><span>Вимкнути нагадування — нові сповіщення не надходять.</span></label></div></li>
 </ul></details>
 <details id="s15"><summary><span class="index">15</span><span class="label">«Закриття зміни»</span><span class="cnt">0/7</span></summary>
@@ -420,7 +420,10 @@ function loadSheet() {
   try {
     state = read(localStorage.getItem(key));
     // Carry over the original checklist only; downloaded copies use their own embedded answers.
-    if (!state && !byID('seed').value) state = read(localStorage.getItem('oracul-android-0.1.0-beta.1-v1'));
+    if (!state && !byID('seed').value) {
+      state = read(localStorage.getItem('oracul-android-0.1.0-beta.2-v1'))
+          || read(localStorage.getItem('oracul-android-0.1.0-beta.1-v1'));
+    }
   } catch {}
   state = state || read(byID('seed').value) || {};
   for (const item of items) {

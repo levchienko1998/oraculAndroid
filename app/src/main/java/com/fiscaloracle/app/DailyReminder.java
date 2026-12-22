@@ -14,8 +14,10 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.text.format.DateUtils;
 
 import java.util.Calendar;
+import java.util.Locale;
 
 /** A single local, inexact alarm. Neither scheduling nor delivery generates a receipt. */
 public final class DailyReminder extends BroadcastReceiver {
@@ -24,9 +26,11 @@ public final class DailyReminder extends BroadcastReceiver {
     private static final String SCHEDULED_FOR = "scheduled_for";
     private static final String ENABLED = "reminder_enabled";
     private static final String MINUTE = "reminder_minute";
+    private static final String NEXT_TRIGGER = "reminder_next_trigger";
     private static final String LAST_SENT = "reminder_last_sent";
     private static final String CHANNEL = "daily_receipt";
     private static final int NOTIFICATION_ID = 701;
+    private static final int TEST_ID = 702;
     private static final int DEFAULT_MINUTE = 9 * 60;
 
     static boolean enabled(SharedPreferences prefs) {
@@ -58,6 +62,19 @@ public final class DailyReminder extends BroadcastReceiver {
     static boolean needsPermission(Context context) {
         return Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
+    }
+
+    static String status(SharedPreferences prefs) {
+        long trigger = prefs.getLong(NEXT_TRIGGER, 0);
+        if (!enabled(prefs) || trigger <= 0) return "";
+        Calendar target = Calendar.getInstance();
+        target.setTimeInMillis(trigger);
+        String time = String.format(Locale.ROOT, "%1$td.%1$tm · %1$tH:%1$tM", target);
+        switch (AppLanguage.selected(prefs)) {
+            case UKRAINIAN: return "Наступне нагадування: " + time;
+            case ENGLISH: return "Next reminder: " + time;
+            default: return "Следующее напоминание: " + time;
+        }
     }
 
     private static boolean channelBlocked(NotificationManager manager) {
@@ -93,31 +110,42 @@ public final class DailyReminder extends BroadcastReceiver {
 
     static void setEnabled(Context context, SharedPreferences prefs, boolean requested) {
         boolean active = requested && allowed(context);
-        prefs.edit().putBoolean(ENABLED, active).apply();
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
         if (!active) {
+            prefs.edit().putBoolean(ENABLED, false).remove(NEXT_TRIGGER).apply();
             PendingIntent existing = alarm(context, 0);
             if (existing != null) {
                 alarms.cancel(existing);
                 existing.cancel();
             }
             notifications.cancel(NOTIFICATION_ID);
+            notifications.cancel(TEST_ID);
             return;
         }
+        ensureChannel(notifications, prefs);
+        long trigger = nextTime(Calendar.getInstance(), minute(prefs));
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, alarm(context, trigger));
+        prefs.edit().putBoolean(ENABLED, true).putLong(NEXT_TRIGGER, trigger).apply();
+    }
+
+    private static void ensureChannel(NotificationManager notifications, SharedPreferences prefs) {
         if (Build.VERSION.SDK_INT >= 26) {
             notifications.createNotificationChannel(new NotificationChannel(CHANNEL,
                     AppLanguage.selected(prefs).text("Ежедневное напоминание"),
                     NotificationManager.IMPORTANCE_DEFAULT));
         }
-        long trigger = nextTime(Calendar.getInstance(), minute(prefs));
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, alarm(context, trigger));
     }
 
     static void reconcile(Context context, SharedPreferences prefs) {
         if (!enabled(prefs)) return;
-        // Do not postpone a pending inexact alarm when returning to the app just after its time.
-        if (!allowed(context) || alarm(context, 0) == null) {
+        long target = prefs.getLong(NEXT_TRIGGER, 0);
+        if (!allowed(context)) {
+            setEnabled(context, prefs, false);
+        } else if (target > 0 && target <= System.currentTimeMillis()) {
+            // A Doze-delayed or dropped alarm may still have a PendingIntent. Catch up once.
+            dispatch(context, prefs, target);
+        } else if (target == 0 || alarm(context, 0) == null) {
             setEnabled(context, prefs, true);
         }
     }
@@ -139,41 +167,86 @@ public final class DailyReminder extends BroadcastReceiver {
         SharedPreferences prefs = ReceiptArchiveStore.preferences(context);
         String action = intent.getAction();
         if (REMIND.equals(action)) {
-            if (!enabled(prefs)) return;
-            setEnabled(context, prefs, true);
-            long scheduledFor = intent.getLongExtra(SCHEDULED_FOR, 0);
-            if (enabled(prefs) && scheduledFor > 0 && scheduledFor <= System.currentTimeMillis()) {
-                deliver(context, prefs, ReceiptArchiveStore.dayKey(scheduledFor));
-            }
+            dispatch(context, prefs, intent.getLongExtra(SCHEDULED_FOR, 0));
             return;
         }
         // Boot, upgrade, clock or zone change: restore wall time. Do not replace a pending
         // 00:00 reminder when the system also broadcasts the change of date.
         if (enabled(prefs) && !Intent.ACTION_DATE_CHANGED.equals(action)) {
-            setEnabled(context, prefs, true);
+            long target = prefs.getLong(NEXT_TRIGGER, 0);
+            boolean clockChanged = Intent.ACTION_TIME_CHANGED.equals(action)
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(action);
+            if (!clockChanged && target > 0 && target <= System.currentTimeMillis()) {
+                dispatch(context, prefs, target);
+            } else {
+                setEnabled(context, prefs, true);
+            }
         }
         DailyWidget.refresh(context);
     }
 
-    private static void deliver(Context context, SharedPreferences prefs, String scheduledDay) {
-        // An inexact 23:59 alarm delivered after midnight still belongs to the previous date.
-        if (scheduledDay.equals(prefs.getString(LAST_SENT, "")) || needsPermission(context)) return;
+    private static String slot(SharedPreferences prefs, long target) {
+        // Use the planned local date even if Android delivered at 00:01 instead of 23:59.
+        // Suppress duplicate broadcasts, not a second time explicitly chosen later that day.
+        return ReceiptArchiveStore.dayKey(target) + ":" + minute(prefs);
+    }
+
+    enum Delivery { IGNORE, REARM, NOTIFY }
+
+    static Delivery delivery(SharedPreferences prefs, long target, long now) {
+        // Ignore broadcasts left in flight after disabling or changing the time. Older builds
+        // stored the timestamp only in the alarm itself, not in preferences.
+        if (!enabled(prefs) || target <= 0 || target > now
+                || target != prefs.getLong(NEXT_TRIGGER, target)) return Delivery.IGNORE;
+        // Rearm after a long shutdown, without posting an obsolete day's reminder.
+        if (now - target >= DateUtils.DAY_IN_MILLIS
+                || slot(prefs, target).equals(prefs.getString(LAST_SENT, ""))) return Delivery.REARM;
+        return Delivery.NOTIFY;
+    }
+
+    private static void dispatch(Context context, SharedPreferences prefs, long target) {
+        Delivery delivery = delivery(prefs, target, System.currentTimeMillis());
+        if (delivery == Delivery.IGNORE) return;
+        setEnabled(context, prefs, true);
+        if (delivery == Delivery.NOTIFY && enabled(prefs) && post(context, prefs, NOTIFICATION_ID)) {
+            prefs.edit().putString(LAST_SENT, slot(prefs, target)).apply();
+        }
+    }
+
+    /** An explicit preview uses the same channel but neither replaces nor consumes a reminder. */
+    static boolean sendTest(Context context, SharedPreferences prefs) {
+        if (!enabled(prefs) || !allowed(context)) return false;
+        ensureChannel(context.getSystemService(NotificationManager.class), prefs);
+        return post(context, prefs, TEST_ID);
+    }
+
+    private static String testTitle(AppLanguage language) {
+        switch (language) {
+            case UKRAINIAN: return "Тестове сповіщення";
+            case ENGLISH: return "Test notification";
+            default: return "Проверочное уведомление";
+        }
+    }
+
+    private static boolean post(Context context, SharedPreferences prefs, int id) {
+        if (needsPermission(context)) return false;
         AppLanguage language = AppLanguage.selected(prefs);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(context, CHANNEL) : new Notification.Builder(context);
         Notification notification = builder.setSmallIcon(R.drawable.ic_daily_receipt)
                 .setColor(0xff2ec4b6)
-                .setContentTitle(language.text("Чек дня"))
+                .setContentTitle(id == TEST_ID ? testTitle(language) : language.text("Чек дня"))
                 .setContentText(language.text("Касса открыта. Загляни за предсказанием дня."))
                 .setContentIntent(openDaily(context))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .build();
         try {
-            context.getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification);
-            prefs.edit().putString(LAST_SENT, scheduledDay).apply();
+            context.getSystemService(NotificationManager.class).notify(id, notification);
+            return true;
         } catch (SecurityException revoked) {
             setEnabled(context, prefs, false);
+            return false;
         }
     }
 }

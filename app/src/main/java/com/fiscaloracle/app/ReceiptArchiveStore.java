@@ -24,6 +24,7 @@ final class ReceiptArchiveStore {
     static final String LAST_DAY = "last_day";
     static final String LAST_RECEIPT = "last_receipt";
     static final String LAST_ANSWER_ID = "last_answer_id";
+    static final String LAST_PRINT = "last_print_v1";
     static final String DAILY_DAY = "dailyDay";
     static final String BONUS_DAY = "bonusDay";
     static final String OUTCOME = "forecastOutcome";
@@ -44,6 +45,23 @@ final class ReceiptArchiveStore {
 
     static String dailyReceipt(SharedPreferences prefs, String today) {
         return today.equals(prefs.getString(LAST_DAY, "")) ? prefs.getString(LAST_RECEIPT, "") : "";
+    }
+
+    String lastPrintedToday(String today) {
+        String mark = preferences.getString(LAST_PRINT, "");
+        if (mark.startsWith(today + "/")) {
+            String id = mark.substring(today.length() + 1);
+            try {
+                JSONArray archive = new JSONArray(preferences.getString(HISTORY, "[]"));
+                for (int i = 0; i < archive.length(); i++) {
+                    String receipt = archive.getString(i);
+                    if (id.equals(ReceiptArchiveRecord.idFor(receipt))) return receipt;
+                }
+            } catch (JSONException ignored) {
+                // The independent daily slot remains readable even with a damaged archive.
+            }
+        }
+        return dailyReceipt(preferences, today);
     }
 
     ReceiptArchiveStore(SharedPreferences preferences) {
@@ -119,6 +137,9 @@ final class ReceiptArchiveStore {
                 updated.put(old);
             }
         }
+        // Only local printing changes the roll. Imports and archive previews never take its place.
+        if (dailyKey == null) editor.putString(LAST_PRINT, todayKey() + "/" + ReceiptArchiveRecord.idFor(receipt));
+        else editor.remove(LAST_PRINT);
         persist(editor.putString(HISTORY, updated.toString()));
     }
 

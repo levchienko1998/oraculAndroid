@@ -4,8 +4,18 @@
         <item name="android:windowFullscreen">true</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#E94F37</item>
+        <item name="android:alertDialogTheme">@style/TerminalDialog</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">#161615</item>
         <item name="android:navigationBarColor">#11100F</item>
+    </style>
+    <style name="TerminalDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_surface</item>
+        <item name="android:colorBackground">#211F1C</item>
+        <item name="android:colorAccent">#FFD062</item>
+        <item name="android:textColorPrimary">#FFF9EA</item>
+        <item name="android:textColorSecondary">#D1CFC5</item>
+        <item name="android:backgroundDimAmount">0.72</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 </resources>

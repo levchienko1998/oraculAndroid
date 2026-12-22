@@ -79,7 +79,7 @@ final class ReceiptArchiveRecord {
 
     String shareText() {
         String[] lines = receipt.split("\n", -1);
-        String canceledLabel = AppLanguage.forReceipt(receipt).text("[СТОРНО]");
+        String canceledLabel = AppLanguage.forReceipt(receipt).text("[ОТМЕНЕНО]");
         for (int index : canceledLines) {
             lines[index] = canceledLabel + " " + lines[index];
         }

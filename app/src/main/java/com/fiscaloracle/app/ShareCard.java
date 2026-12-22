@@ -64,12 +64,12 @@ final class ShareCard {
             this.labelKey = labelKey;
             disclaimer = "Ответ".equals(labelKey) ? language.text("Это шутка, а не совет.") : "";
             label = language.text(labelKey).toUpperCase(Locale.ROOT);
-            canceledLabel = language.text("[СТОРНО]").replace("[", "").replace("]", "");
+            canceledLabel = language.text("[ОТМЕНЕНО]").replace("[", "").replace("]", "");
         }
 
         String menuTitle(AppLanguage ui) {
             if (index == -1) return ui.text(labelKey);
-            return itemNumber + ". " + (canceled ? ui.text("[СТОРНО]") + " " : "") + body;
+            return itemNumber + ". " + (canceled ? ui.text("[ОТМЕНЕНО]") + " " : "") + body;
         }
 
         String shareText() {

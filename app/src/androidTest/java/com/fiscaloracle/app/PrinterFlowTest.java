@@ -52,6 +52,40 @@ public class PrinterFlowTest extends ActivityInstrumentationTestCase2<MainActivi
         assertNull("Silent default should not initialize audio playback", pool.get(feedback));
     }
 
+    @UiThreadTest public void testInstantAndReducedMotionKeepOneFeedSoundOnlyWhenEnabledInForeground() throws Exception {
+        class SilentPrinter extends PrinterFeedback {
+            int feeds;
+            boolean playing;
+            SilentPrinter(Context context) { super(context); }
+            @Override void playFeed() { feeds++; playing = true; }
+            @Override void play(boolean tear) { fail("Non-animated printing must not play individual ticks"); }
+            @Override void stop() { playing = false; }
+        }
+        PrinterFeedback original = (PrinterFeedback) get("printerFeedback");
+        SilentPrinter printer = new SilentPrinter(activity);
+        set("printerFeedback", printer);
+        try {
+            preferences.edit().putBoolean("printer_sound_enabled", true).putBoolean("reduce_motion", true).commit();
+            invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
+            assertEquals(1, printer.feeds);
+            assertTrue("Completing the paper must not cut off the sound", printer.playing);
+            preferences.edit().putBoolean("reduce_motion", false).putString("print_speed", "instant").commit();
+            invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
+            assertEquals(2, printer.feeds);
+            assertTrue(printer.playing);
+            set("foreground", false);
+            invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
+            assertEquals(2, printer.feeds);
+            assertFalse(printer.playing);
+            set("foreground", true);
+            preferences.edit().putBoolean("printer_sound_enabled", false).commit();
+            invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
+            assertEquals(2, printer.feeds);
+        } finally {
+            set("printerFeedback", original);
+        }
+    }
+
     @UiThreadTest public void testReduceMotionAndInstantCompleteWithoutFeed() throws Exception {
         preferences.edit().putBoolean("reduce_motion", true).commit();
         assertFalse((Boolean) invoke("printerMotionEnabled", new Class<?>[0]));

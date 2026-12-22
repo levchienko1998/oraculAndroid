@@ -31,7 +31,7 @@ public class ShareCardTest extends AndroidTestCase {
 
     public void testLabelsAndContentUseDocumentLanguageEvenWhenPickerLanguageDiffers() {
         checkLanguage(AppLanguage.RUSSIAN, "ЧЕК N1001 / ДЕНЬ", "ФИСКАЛЬНЫЙ ОРАКУЛ",
-                "ПРЕДСКАЗАНИЕ", "Пора отдохнуть.", "ПОЗИЦИЯ", "Горячий кофе", "СТОРНО");
+                "ПРЕДСКАЗАНИЕ", "Пора отдохнуть.", "ПОЗИЦИЯ", "Горячий кофе", "ОТМЕНЕНО");
         checkLanguage(AppLanguage.ENGLISH, HEADER, "FISCAL ORACLE",
                 "FORECAST", "Take a break.", "ITEM", "Hot coffee", "CANCELED");
         checkLanguage(AppLanguage.UKRAINIAN, "ЧЕК №1001 / ДЕНЬ", "ФІСКАЛЬНИЙ ОРАКУЛ",
@@ -52,7 +52,7 @@ public class ShareCardTest extends AndroidTestCase {
         ShareCard.Line canceled = card.lines.get(2);
         AppLanguage ui = language == AppLanguage.ENGLISH ? AppLanguage.UKRAINIAN : AppLanguage.ENGLISH;
         assertEquals(ui.text("Предсказание"), prediction.menuTitle(ui));
-        assertEquals("2. " + ui.text("[СТОРНО]") + " " + item, canceled.menuTitle(ui));
+        assertEquals("2. " + ui.text("[ОТМЕНЕНО]") + " " + item, canceled.menuTitle(ui));
         assertEquals(-1, prediction.index);
         assertEquals(forecastLabel, prediction.label);
         assertEquals(forecast, prediction.body);

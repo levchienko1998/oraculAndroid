@@ -137,7 +137,7 @@ public class ReceiptArchiveUiTest extends ActivityInstrumentationTestCase2<MainA
             Field lines = receiptView.getClass().getDeclaredField("canceledLineIndexes");
             lines.setAccessible(true);
             assertEquals(Collections.singleton(4), lines.get(receiptView));
-            assertTrue(reopened.shareText().contains("[СТОРНО] 1 x Кофе 0.00"));
+            assertTrue(reopened.shareText().contains("[ОТМЕНЕНО] 1 x Кофе 0.00"));
         } finally {
             original.recycle();
             canceled.recycle();

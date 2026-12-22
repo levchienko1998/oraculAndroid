@@ -296,6 +296,19 @@ final class LocalizedText {
         add("Пауза — тоже часть пути.", "Taking a break is part of the journey.", "Пауза — теж частина шляху.");
         add("ВИБРАЦИЯ КЛАВИШ", "KEY HAPTICS", "ВІБРАЦІЯ КЛАВІШ");
         add("ЗВУК ПРИНТЕРА", "PRINTER SOUND", "ЗВУК ПРИНТЕРА");
+        add("Проверить уведомления", "Test notifications", "Перевірити сповіщення");
+        add("Тест отправлен. Проверьте уведомления.", "Test sent. Check your notifications.", "Тест надіслано. Перевір сповіщення.");
+        add("Не удалось отправить. Проверьте настройки Android.", "Couldn’t send a test. Check Android settings.", "Не вдалося надіслати тест. Перевір налаштування Android.");
+        add("Местное время. В режиме энергосбережения Android может задержать уведомление.", "Local time. Battery Saver may delay delivery.", "Місцевий час. У режимі енергозбереження Android може затримати сповіщення.");
+        add("При включении прозвучит образец. Проверь громкость медиа и отключи беззвучный режим.", "Turn on for a sample. Check media volume, silent mode and Do Not Disturb.", "Під час увімкнення почуєш зразок. Перевір гучність медіа, тихий режим і «Не турбувати».");
+        add("Android отключил анимации. Проверь настройки анимации и энергосбережения.", "Android has disabled animations. Check animation and battery settings.", "Android вимкнув анімації. Перевір налаштування анімації та енергозбереження.");
+        add("Движение уменьшено: чек появляется сразу. Выключи этот режим для печати по строкам.", "Reduced motion prints instantly. Turn it off to print line by line.", "Рух зменшено: чек з’являється одразу. Вимкни цей режим для друку по рядках.");
+        add("Чек печатается по строкам.", "Receipts print line by line.", "Чек друкується по рядках.");
+        add("Чек появится сразу, без анимации.", "Receipts appear instantly, without animation.", "Чек з’явиться одразу, без анімації.");
+        add("Спрашивай сколько угодно. Один раз в день печатается только чек дня.", "Ask as often as you like. Only the daily receipt is limited to one per day.", "Питай скільки завгодно. Лише чек дня друкується раз на день.");
+        add("Выбери товар, чтобы вычеркнуть его из чека. Вернуть его не получится.", "Tap an item to cross it off the receipt. This can’t be undone.", "Натисни на товар, щоб викреслити його з чека. Повернути його не вийде.");
+        add("Отменить товар", "Cancel item", "Скасувати товар");
+        add("Открыть коллекцию и выбрать значок", "Open collection and choose a badge", "Відкрити колекцію та вибрати значок");
         add("ДОПТОВАРЫ В ЧЕКЕ", "RECEIPT RECOMMENDATIONS", "ДОДАТКОВІ ТОВАРИ В ЧЕКУ");
         add("УМЕНЬШИТЬ АНИМАЦИЮ", "REDUCE MOTION", "ЗМЕНШИТИ РУХ");
         add("СКОРОСТЬ ПЕЧАТИ", "PRINT SPEED", "ШВИДКІСТЬ ДРУКУ");
@@ -323,7 +336,6 @@ final class LocalizedText {
         add("Охране нечего отменять", "Nothing for security to cancel", "Охороні нічого скасовувати");
         add("СЛУЖЕБНАЯ ОПЕРАЦИЯ", "SERVICE OPERATION", "СЛУЖБОВА ОПЕРАЦІЯ");
         add("Выберите позицию, пока старший кассир не смотрит.", "Choose an item while the head cashier is not looking.", "Оберіть позицію, поки старший касир не дивиться.");
-        add("0.00\nНАЖАТЬ ДЛЯ СТОРНО", "0.00\nTAP TO VOID ITEM", "0.00\nНАТИСНІТЬ ДЛЯ СТОРНО");
         add("КАССИР ПЕРЕДУМАЛ", "CASHIER CHANGED THEIR MIND", "КАСИР ПЕРЕДУМАВ");
         add("ОХРАНА, ОТМЕНА:", "SECURITY, CANCEL:", "ОХОРОНО, СКАСУВАННЯ:");
         add("Касса добавила:", "Register added:", "Каса додала:");
@@ -345,7 +357,7 @@ final class LocalizedText {
         add("Снять значок", "Remove badge", "Зняти значок");
         add("Открыть последний чек", "Open latest receipt", "Відкрити останній чек");
         add("Последняя находка:", "Last found:", "Остання знахідка:");
-        add("СТОРНО:", "VOIDED:", "СТОРНО:");
+        add("Отменено:", "Canceled:", "Скасовано:");
         add("поз. · изменения сохранены", "items · changes saved", "поз. · зміни збережено");
         add("★ В избранном", "★ Favorite", "★ В обраному");
         add("☆ В избранное", "☆ Add favorite", "☆ До обраного");
@@ -377,7 +389,7 @@ final class LocalizedText {
         add("+ ВЗЯТЬ", "+ TAKE", "+ ВЗЯТИ");
         add("0.00 · добавлено", "0.00 · added", "0.00 · додано");
         add("0.00 · мало", "0.00 · few left", "0.00 · мало");
-        add("[СТОРНО]", "[CANCELED]", "[СКАСОВАНО]");
+        add("[ОТМЕНЕНО]", "[CANCELED]", "[СКАСОВАНО]");
         // Localized offline fallbacks are used if a bundled content file cannot be read.
         add("Не вся информация тебе нужна. Часть дня справится без отчета.", "You do not need every detail. Part of the day can manage without a report.", "Не вся інформація тобі потрібна. Частина дня впорається без звіту.");
         add("Главное скрыто не потому, что опасно, а потому что еще не созрело.", "The important part is hidden because it is not ready, not because it is dangerous.", "Головне приховано не тому, що небезпечне, а тому, що ще не дозріло.");

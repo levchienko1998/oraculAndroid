@@ -54,7 +54,7 @@ android {
             initWith release
             debuggable false
             signingConfig signingConfigs.debug
-            versionNameSuffix "-beta.2"
+            versionNameSuffix "-beta.3"
         }
     }
 

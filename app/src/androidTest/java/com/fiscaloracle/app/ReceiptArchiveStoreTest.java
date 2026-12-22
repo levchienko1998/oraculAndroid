@@ -60,7 +60,7 @@ public class ReceiptArchiveStoreTest extends AndroidTestCase {
         ReceiptArchiveRecord reopened = new ReceiptArchiveStore(preferences).read().get(0);
         assertEquals(Collections.singleton(4), reopened.canceledLines);
         assertEquals(RECEIPT, reopened.receipt);
-        assertTrue(reopened.shareText().contains("1 x Кофе 0.00\n[СТОРНО] 1 x Кофе 0.00"));
+        assertTrue(reopened.shareText().contains("1 x Кофе 0.00\n[ОТМЕНЕНО] 1 x Кофе 0.00"));
         assertTrue(reopened.shareText().endsWith("\n"));
     }
 
