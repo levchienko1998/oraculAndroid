@@ -66,10 +66,10 @@ public class PrinterFlowTest extends ActivityInstrumentationTestCase2<MainActivi
         set("printerFeedback", printer);
         try {
             preferences.edit().putBoolean("printer_sound_enabled", true).putBoolean("reduce_motion", true).commit();
+            MainActivity.migratePrinterSettings(preferences);
             invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
             assertEquals(1, printer.feeds);
             assertTrue("Completing the paper must not cut off the sound", printer.playing);
-            preferences.edit().putBoolean("reduce_motion", false).putString("print_speed", "instant").commit();
             invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
             assertEquals(2, printer.feeds);
             assertTrue(printer.playing);
@@ -86,14 +86,22 @@ public class PrinterFlowTest extends ActivityInstrumentationTestCase2<MainActivi
         }
     }
 
-    @UiThreadTest public void testReduceMotionAndInstantCompleteWithoutFeed() throws Exception {
+    @UiThreadTest public void testOldMotionSettingMigratesOnceToInstant() throws Exception {
+        preferences.edit().putString("print_speed", "slow").putBoolean("reduce_motion", false).commit();
+        MainActivity.migratePrinterSettings(preferences);
+        assertEquals("slow", preferences.getString("print_speed", ""));
+        assertFalse(preferences.contains("reduce_motion"));
         preferences.edit().putBoolean("reduce_motion", true).commit();
+        MainActivity.migratePrinterSettings(preferences);
+        assertFalse(preferences.contains("reduce_motion"));
+        assertEquals("instant", preferences.getString("print_speed", ""));
         assertFalse((Boolean) invoke("printerMotionEnabled", new Class<?>[0]));
         invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
         assertFalse((Boolean) get("isPrinting"));
         assertEquals(RECEIPT, get("displayedReceiptBuilder").toString());
-        preferences.edit().putBoolean("reduce_motion", false).putString("print_speed", "instant").commit();
-        assertFalse((Boolean) invoke("printerMotionEnabled", new Class<?>[0]));
+        preferences.edit().putString("print_speed", "normal").commit();
+        MainActivity.migratePrinterSettings(preferences);
+        assertEquals("normal", preferences.getString("print_speed", ""));
     }
 
     @UiThreadTest public void testTearKeepsDailyFavoriteAndCanceledRows() throws Exception {
@@ -101,7 +109,7 @@ public class PrinterFlowTest extends ActivityInstrumentationTestCase2<MainActivi
         store.add(RECEIPT, today);
         store.setFavorite(RECEIPT, true);
         store.cancel(RECEIPT, 3);
-        preferences.edit().putBoolean("reduce_motion", true).commit();
+        preferences.edit().putString("print_speed", "instant").commit();
         invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
         Button tear = (Button) get("tearButton");
         assertEquals(View.VISIBLE, tear.getVisibility());
@@ -120,7 +128,7 @@ public class PrinterFlowTest extends ActivityInstrumentationTestCase2<MainActivi
     }
 
     @UiThreadTest public void testStalePrintTickCannotReviveClearedPaper() throws Exception {
-        preferences.edit().putBoolean("reduce_motion", true).commit();
+        preferences.edit().putString("print_speed", "instant").commit();
         invoke("printReceipt", new Class<?>[]{String.class, String.class}, RECEIPT, "test");
         int stale = (Integer) get("printGeneration");
         invoke("clearArchiveAndCollection", new Class<?>[0]);
@@ -133,7 +141,7 @@ public class PrinterFlowTest extends ActivityInstrumentationTestCase2<MainActivi
     }
 
     @UiThreadTest public void testTearCompletionPreservesSoundUntilBackgrounded() throws Exception {
-        preferences.edit().putBoolean("reduce_motion", true).commit();
+        preferences.edit().putString("print_speed", "instant").commit();
         set("currentReceipt", RECEIPT);
         set("isTearing", true);
         Object feedback = get("printerFeedback");

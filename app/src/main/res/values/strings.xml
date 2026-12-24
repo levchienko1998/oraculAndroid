@@ -2,4 +2,12 @@
     <string name="app_name">Fiscal Oracle</string>
     <string name="widget_name">Today’s forecast</string>
     <string name="widget_hint">Print today’s receipt to see your forecast here.</string>
+    <string name="widget_color">Widget color: %1$s</string>
+    <string name="widget_classic">Classic</string>
+    <string name="widget_graphite">Graphite</string>
+    <string name="widget_ivory">Ivory</string>
+    <string name="widget_lavender">Lavender</string>
+    <string name="widget_opacity">Background opacity: %1$d%%</string>
+    <string name="widget_resize">Resize to 1×1 on your home screen for a shortcut to today’s receipt.</string>
+    <string name="widget_open">Open today’s receipt</string>
 </resources>

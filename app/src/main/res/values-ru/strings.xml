@@ -2,4 +2,12 @@
     <string name="app_name">Фискальный Оракул</string>
     <string name="widget_name">Предсказание дня</string>
     <string name="widget_hint">Пробей чек дня, чтобы увидеть здесь своё предсказание.</string>
+    <string name="widget_color">Цвет виджета: %1$s</string>
+    <string name="widget_classic">Классика</string>
+    <string name="widget_graphite">Графит</string>
+    <string name="widget_ivory">Слоновая кость</string>
+    <string name="widget_lavender">Лаванда</string>
+    <string name="widget_opacity">Непрозрачность фона: %1$d%%</string>
+    <string name="widget_resize">Уменьши виджет на главном экране до 1×1, чтобы открывать чек дня одним касанием.</string>
+    <string name="widget_open">Открыть чек дня</string>
 </resources>

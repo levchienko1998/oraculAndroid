@@ -28,7 +28,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -153,7 +156,6 @@ public class MainActivity extends Activity {
     private View garland;
     private FateStore displayedStore;
     private Button wishButton;
-    private AlertDialog invitation;
     private Button visibleThemeButton;
     private Runnable refreshDailySettings;
     private ScrollView receiptScroll;
@@ -480,6 +482,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = ReceiptArchiveStore.preferences(this);
+        migratePrinterSettings(prefs);
         activeLanguage = language();
         printerFeedback = new PrinterFeedback(this);
         archiveStore = new ReceiptArchiveStore(prefs);
@@ -497,7 +500,6 @@ public class MainActivity extends Activity {
         if (!DailyReminder.OPEN_DAILY.equals(intent.getAction())) return;
         if (settingsDialog != null) settingsDialog.dismiss();
         if (askDialog != null) askDialog.dismiss();
-        if (invitation != null) invitation.dismiss();
         settlePrinter();
         receiptView.resetReceiptInteractions();
         restoreTodayReceipt();
@@ -519,7 +521,6 @@ public class MainActivity extends Activity {
         if (archiveTransfer != null) archiveTransfer.dismiss();
         if (historyDialog != null) historyDialog.dismiss();
         if (askDialog != null) askDialog.dismiss();
-        if (invitation != null) invitation.dismiss();
         if (outcomeDialog != null) outcomeDialog.dismiss();
         if (shiftReportDialog != null) shiftReportDialog.dismiss();
         if (sharePreview != null) sharePreview.dismiss();
@@ -660,12 +661,9 @@ public class MainActivity extends Activity {
         );
         topControls.addView(settingsButton, settingsParams);
 
-        wishButton = makeButton("", FateStore.NEW_YEAR.ink, NewYearLights.GOLD);
+        wishButton = makeButton(t("Чек желаний"), FateStore.NEW_YEAR.ink, NewYearLights.GOLD);
         wishButton.setTextSize(14);
-        wishButton.setOnClickListener(view -> {
-            if (FateStore.selected(prefs) == FateStore.NEW_YEAR) printWishReceipt();
-            else showShopInvitation();
-        });
+        wishButton.setOnClickListener(view -> printWishReceipt());
         FrameLayout.LayoutParams wishParams = new FrameLayout.LayoutParams(-2, dp(42), Gravity.CENTER);
         wishParams.setMargins(dp(50), 0, dp(50), 0);
         topControls.addView(wishButton, wishParams);
@@ -783,10 +781,16 @@ public class MainActivity extends Activity {
         dailyParams.setMarginEnd(dp(6));
         printActions.addView(dailyButton, dailyParams);
 
-        askButton = makeButton("?  " + t("Спроси кассу"), COLOR_PANEL, COLOR_TEAL);
+        String askTitle = t("Спроси кассу");
+        String unlimited = t("Без лимита");
+        askButton = makeButton(askTitle, COLOR_PANEL, COLOR_TEAL);
+        SpannableString askLabel = new SpannableString("?  " + askTitle + "\n" + unlimited);
+        askLabel.setSpan(new RelativeSizeSpan(.8f), askLabel.length() - unlimited.length(),
+                askLabel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        askButton.setText(askLabel);
         askButton.setPadding(dp(6), dp(6), dp(6), dp(6));
         askButton.setBackground(terminalKey(COLOR_PANEL, Color.rgb(31, 30, 28), COLOR_TEAL));
-        askButton.setContentDescription(t("Спроси кассу"));
+        askButton.setContentDescription(askTitle + ". " + unlimited);
         printActions.addView(askButton, new LinearLayout.LayoutParams(0, -1, 1f));
 
         receiptActions = new LinearLayout(this);
@@ -961,27 +965,12 @@ public class MainActivity extends Activity {
         printReceipt(receipt, t("печатаю чек дня"));
     }
 
-    private void showShopInvitation() {
-        if (isPrinting || isTearing || invitation != null || !NewYear.shouldInvite(prefs, Calendar.getInstance())) return;
-        invitation = new AlertDialog.Builder(this)
-                .setTitle(FateStore.NEW_YEAR.title(language()))
-                .setMessage(t("Праздничная касса, новые товары и отдельный чек желаний. Сменить магазин можно в настройках."))
-                .setPositiveButton(t("Выбрать"), (dialog, which) -> chooseStore(FateStore.NEW_YEAR))
-                .setNegativeButton(t("Не сейчас"), (dialog, which) -> dismissInvitation())
-                .setOnCancelListener(dialog -> dismissInvitation())
-                .setOnDismissListener(dialog -> invitation = null)
-                .show();
-    }
-
-    private void dismissInvitation() {
-        NewYear.dismiss(prefs, Calendar.getInstance());
-        updateButtons();
-    }
-
     private void chooseStore(FateStore store) {
-        prefs.edit().putString(FateStore.PREFERENCE, store.key).apply();
-        dismissInvitation();
-        if (currentReceipt.isEmpty()) receiptView.setReceipt(blankReceipt());
+        SharedPreferences.Editor editor = prefs.edit().remove(NewYear.LEGACY_DISMISSAL);
+        if (store == null) editor.remove(FateStore.PREFERENCE);
+        else editor.putString(FateStore.PREFERENCE, store.key);
+        editor.apply();
+        updateButtons();
     }
 
     private void showAskDialog() {
@@ -1146,8 +1135,17 @@ public class MainActivity extends Activity {
                 : Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;
     }
 
+    static void migratePrinterSettings(SharedPreferences prefs) {
+        if (!prefs.contains(KEY_REDUCE_MOTION)) return;
+        SharedPreferences.Editor editor = prefs.edit().remove(KEY_REDUCE_MOTION);
+        if (prefs.getBoolean(KEY_REDUCE_MOTION, false)) {
+            editor.putString(KEY_PRINT_SPEED, PRINT_SPEED_INSTANT);
+        }
+        editor.apply();
+    }
+
     private boolean printerMotionEnabled() {
-        return systemMotionEnabled() && !prefs.getBoolean(KEY_REDUCE_MOTION, false)
+        return systemMotionEnabled()
                 && !PRINT_SPEED_INSTANT.equals(prefs.getString(KEY_PRINT_SPEED, PRINT_SPEED_NORMAL));
     }
 
@@ -1342,18 +1340,23 @@ public class MainActivity extends Activity {
     }
 
     private String generateRegularReceipt(boolean daily, ContentTheme probeTheme) {
+        return generateRegularReceipt(daily, probeTheme, Calendar.getInstance());
+    }
+
+    private String generateRegularReceipt(boolean daily, ContentTheme probeTheme, Calendar day) {
         ContentTheme theme = selectedTheme();
         boolean support = supportMode();
         String shop = theme != null ? themeShop(theme)
                 : support ? t("Касса добрых мелочей") : pick(content.shops);
         String cashier = support ? t("Друг на смене") : pick(content.cashiers);
         int checkNo = 1000 + random.nextInt(9000);
-        String date = formatDate(new Date());
+        String date = formatDate(day.getTime());
 
-        FateStore store = FateStore.selected(prefs);
-        boolean festiveItem = store == FateStore.NEW_YEAR && !support && ReceiptTheme.selected(prefs) == ReceiptTheme.AUTO;
+        FateStore store = FateStore.selected(prefs, day);
+        int festiveCount = !support && ReceiptTheme.selected(prefs) == ReceiptTheme.AUTO
+                ? NewYear.itemCount(store, day, checkNo) : 0;
         int itemCount = 4 + random.nextInt(2);
-        List<String> items = shuffledItems(probeTheme, theme, itemCount, festiveItem);
+        List<String> items = shuffledItems(probeTheme, theme, itemCount, festiveCount);
 
         StringBuilder receipt = new StringBuilder();
         store.appendHeader(receipt, language(), shop, cashier, checkNo, daily ? t("ДЕНЬ") : t("БОНУС"), date);
@@ -1579,16 +1582,16 @@ public class MainActivity extends Activity {
     }
 
     private List<String> shuffledItems(ContentTheme probeTheme, ContentTheme theme, int displayCount) {
-        return shuffledItems(probeTheme, theme, displayCount, false);
+        return shuffledItems(probeTheme, theme, displayCount, 0);
     }
 
     private List<String> shuffledItems(ContentTheme probeTheme, ContentTheme theme, int displayCount,
-                                       boolean festiveItem) {
+                                       int festiveCount) {
         List<String> items = new ArrayList<>();
         List<String> recentItems = readRecent(KEY_RECENT_ITEMS);
         List<String> returnedItems = readRecent(KEY_RETURNED_ITEMS);
         List<String> likedItems = readRecent(KEY_LIKED_ITEMS);
-        if (festiveItem) {
+        for (int i = 0; i < festiveCount; i++) {
             items.add(pickItemByDynamicWeight(content.newYear.items, items, recentItems, returnedItems, likedItems));
         }
         boolean support = supportMode();
@@ -2312,29 +2315,37 @@ public class MainActivity extends Activity {
         return t("Магазины судьбы") + ": " + FateStore.selected(prefs).title(language()) + "  ▾";
     }
 
+    private void addStoreChoice(RadioGroup choices, FateStore store, boolean selected) {
+        RadioButton choice = new RadioButton(this);
+        choice.setId(View.generateViewId());
+        choice.setTag(store);
+        choice.setMinHeight(dp(48));
+        choice.setText(store == null ? t("По сезону") : store.title(language()));
+        choice.setTextColor(Color.WHITE);
+        choice.setTextSize(15);
+        choices.addView(choice, new RadioGroup.LayoutParams(-1, -2));
+        if (selected) choices.check(choice.getId());
+    }
+
     private AlertDialog storePicker(Button button) {
         ScrollView scroll = new ScrollView(this);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14), dp(6), dp(14), dp(6));
         scroll.addView(panel, matchWrap());
-        TextView hint = makeReceiptDialogText(t("Только для новых чеков. Пример не сохраняется."),
+        TextView hint = makeReceiptDialogText(t("Только для новых чеков. Пример не сохраняется.") + "\n"
+                        + t("С 1 декабря по 14 января — Новогодняя лавка, в остальное время — классический магазин."),
                 12, COLOR_MUTED, false, Gravity.START);
         panel.addView(hint, matchWrap());
 
         RadioGroup choices = new RadioGroup(this);
         panel.addView(choices, matchWrap());
-        FateStore selected = FateStore.selected(prefs);
+        Calendar day = Calendar.getInstance();
+        FateStore selected = FateStore.selected(prefs, day);
+        boolean automatic = FateStore.usesSeasonalStore(prefs, day);
+        addStoreChoice(choices, null, automatic);
         for (FateStore store : FateStore.values()) {
-            RadioButton choice = new RadioButton(this);
-            choice.setId(View.generateViewId());
-            choice.setTag(store);
-            choice.setMinHeight(dp(48));
-            choice.setText(store.title(language()));
-            choice.setTextColor(Color.WHITE);
-            choice.setTextSize(15);
-            choices.addView(choice, new RadioGroup.LayoutParams(-1, -2));
-            if (store == selected) choices.check(choice.getId());
+            addStoreChoice(choices, store, !automatic && store == selected);
         }
 
         ReceiptCanvasView sample = new ReceiptCanvasView();
@@ -2342,7 +2353,7 @@ public class MainActivity extends Activity {
         sample.showSample(selected.sample(language()));
         choices.setOnCheckedChangeListener((group, checkedId) -> {
             FateStore store = (FateStore) group.findViewById(checkedId).getTag();
-            sample.showSample(store.sample(language()));
+            sample.showSample((store == null ? FateStore.seasonal(day) : store).sample(language()));
         });
         return new AlertDialog.Builder(this)
                 .setTitle(t("Магазины судьбы"))
@@ -2435,6 +2446,7 @@ public class MainActivity extends Activity {
         panel.addView(makeReceiptDialogText(
                 t("Добавь виджет на главный экран. После печати он покажет предсказание из чека дня."),
                 11, COLOR_MUTED, false, Gravity.START), matchWrap());
+        WidgetAppearance.addSettings(panel, prefs);
 
         Runnable refresh = () -> {
             reminder.setChecked(DailyReminder.enabled(prefs));
@@ -2604,12 +2616,6 @@ public class MainActivity extends Activity {
         });
         panel.addView(offersSwitch, matchWrap());
 
-        Switch motionSwitch = makeSettingsSwitch(
-                t("УМЕНЬШИТЬ АНИМАЦИЮ"),
-                prefs.getBoolean(KEY_REDUCE_MOTION, false)
-        );
-        panel.addView(motionSwitch, matchWrap());
-
         TextView speedLabel = makeReceiptDialogText(
                 t("СКОРОСТЬ ПЕЧАТИ"),
                 11,
@@ -2642,20 +2648,14 @@ public class MainActivity extends Activity {
         TextView motionHint = makeReceiptDialogText("", 12, COLOR_MUTED, false, Gravity.START);
         panel.addView(motionHint, matchWrap());
         Runnable refreshMotion = () -> {
-            boolean reduced = motionSwitch.isChecked();
             boolean system = systemMotionEnabled();
             for (Button speed : speedButtons) {
-                speed.setEnabled(system && !reduced);
+                speed.setEnabled(system);
                 speed.setAlpha(speed.isEnabled() ? 1f : .55f);
             }
             motionHint.setText(!system ? t("Android отключил анимации. Проверь настройки анимации и энергосбережения.")
-                    : reduced ? t("Движение уменьшено: чек появляется сразу. Выключи этот режим для печати по строкам.")
                     : printerMotionEnabled() ? t("Чек печатается по строкам.") : t("Чек появится сразу, без анимации."));
         };
-        motionSwitch.setOnCheckedChangeListener((button, checked) -> {
-            prefs.edit().putBoolean(KEY_REDUCE_MOTION, checked).apply();
-            refreshMotion.run();
-        });
         for (int i = 0; i < speedButtons.length; i++) {
             final int index = i;
             speedButtons[i].setOnClickListener(v -> {
@@ -4320,6 +4320,7 @@ public class MainActivity extends Activity {
         boolean festive = store == FateStore.NEW_YEAR;
         if (displayedStore != store) {
             displayedStore = store;
+            if (currentReceipt.isEmpty()) receiptView.setReceipt(blankReceipt());
             int backdrop = festive ? NewYearLights.BACKDROP : COLOR_BG;
             int rim = festive ? NewYearLights.GOLD : Color.rgb(64, 58, 52);
             terminalRoot.setBackgroundColor(backdrop);
@@ -4334,15 +4335,12 @@ public class MainActivity extends Activity {
             askButton.setBackground(terminalKey(festive ? store.ink : COLOR_PANEL,
                     festive ? backdrop : Color.rgb(31, 30, 28), festive ? rim : COLOR_TEAL));
             askButton.setTextColor(festive ? store.paper : COLOR_TEAL);
-            wishButton.setText(festive ? t("Чек желаний") : FateStore.NEW_YEAR.title(language()));
-            wishButton.setBackground(terminalKey(festive ? store.accent : FateStore.NEW_YEAR.ink,
-                    NewYearLights.BACKDROP, NewYearLights.GOLD));
-            wishButton.setTextColor(festive ? store.paper : NewYearLights.GOLD);
+            wishButton.setBackground(terminalKey(FateStore.NEW_YEAR.accent, NewYearLights.BACKDROP, NewYearLights.GOLD));
+            wishButton.setTextColor(FateStore.NEW_YEAR.paper);
             wishButton.setPadding(dp(14), 0, dp(14), 0);
         }
-        boolean show = festive || NewYear.shouldInvite(prefs, Calendar.getInstance());
-        if (show != (wishButton.getVisibility() == View.VISIBLE)) {
-            wishButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (festive != (wishButton.getVisibility() == View.VISIBLE)) {
+            wishButton.setVisibility(festive ? View.VISIBLE : View.GONE);
             terminalRoot.requestApplyInsets();
         }
         wishButton.setEnabled(enabled);

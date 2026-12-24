@@ -185,6 +185,9 @@ final class LocalizedText {
         add("Оторвать чек. Проведите вправо или нажмите. Чек останется в архиве.", "Tear off receipt. Swipe right or tap. The receipt stays in the archive.", "Відірвати чек. Проведіть праворуч або натисніть. Чек залишиться в архіві.");
         add("Пробить чек дня", "Print daily receipt", "Пробити чек дня");
         add("Спроси кассу", "Ask the register", "Запитай касу");
+        add("Без лимита", "Unlimited", "Без ліміту");
+        add("По сезону", "Seasonal auto", "За сезоном");
+        add("С 1 декабря по 14 января — Новогодняя лавка, в остальное время — классический магазин.", "Dec 1–Jan 14: New Year Shop. Otherwise: Classic.", "З 1 грудня до 14 січня — Новорічна крамниця, решту часу — класичний магазин.");
         add("Загадай вопрос, на который можно ответить «да» или «нет». Вводить его не нужно.",
                 "Think of a yes or no question. No need to type it.",
                 "Загадай питання, на яке можна відповісти «так» чи «ні». Вводити його не потрібно.");
@@ -302,7 +305,6 @@ final class LocalizedText {
         add("Местное время. В режиме энергосбережения Android может задержать уведомление.", "Local time. Battery Saver may delay delivery.", "Місцевий час. У режимі енергозбереження Android може затримати сповіщення.");
         add("При включении прозвучит образец. Проверь громкость медиа и отключи беззвучный режим.", "Turn on for a sample. Check media volume, silent mode and Do Not Disturb.", "Під час увімкнення почуєш зразок. Перевір гучність медіа, тихий режим і «Не турбувати».");
         add("Android отключил анимации. Проверь настройки анимации и энергосбережения.", "Android has disabled animations. Check animation and battery settings.", "Android вимкнув анімації. Перевір налаштування анімації та енергозбереження.");
-        add("Движение уменьшено: чек появляется сразу. Выключи этот режим для печати по строкам.", "Reduced motion prints instantly. Turn it off to print line by line.", "Рух зменшено: чек з’являється одразу. Вимкни цей режим для друку по рядках.");
         add("Чек печатается по строкам.", "Receipts print line by line.", "Чек друкується по рядках.");
         add("Чек появится сразу, без анимации.", "Receipts appear instantly, without animation.", "Чек з’явиться одразу, без анімації.");
         add("Спрашивай сколько угодно. Один раз в день печатается только чек дня.", "Ask as often as you like. Only the daily receipt is limited to one per day.", "Питай скільки завгодно. Лише чек дня друкується раз на день.");
@@ -310,7 +312,6 @@ final class LocalizedText {
         add("Отменить товар", "Cancel item", "Скасувати товар");
         add("Открыть коллекцию и выбрать значок", "Open collection and choose a badge", "Відкрити колекцію та вибрати значок");
         add("ДОПТОВАРЫ В ЧЕКЕ", "RECEIPT RECOMMENDATIONS", "ДОДАТКОВІ ТОВАРИ В ЧЕКУ");
-        add("УМЕНЬШИТЬ АНИМАЦИЮ", "REDUCE MOTION", "ЗМЕНШИТИ РУХ");
         add("СКОРОСТЬ ПЕЧАТИ", "PRINT SPEED", "ШВИДКІСТЬ ДРУКУ");
         add("МЕДЛЕННО", "SLOW", "ПОВІЛЬНО");
         add("ОБЫЧНО", "NORMAL", "ЗВИЧАЙНО");

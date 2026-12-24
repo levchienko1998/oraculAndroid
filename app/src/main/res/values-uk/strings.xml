@@ -2,4 +2,12 @@
     <string name="app_name">Фіскальний Оракул</string>
     <string name="widget_name">Передбачення дня</string>
     <string name="widget_hint">Пробий чек дня, щоб побачити тут своє передбачення.</string>
+    <string name="widget_color">Колір віджета: %1$s</string>
+    <string name="widget_classic">Класика</string>
+    <string name="widget_graphite">Графіт</string>
+    <string name="widget_ivory">Слонова кістка</string>
+    <string name="widget_lavender">Лаванда</string>
+    <string name="widget_opacity">Непрозорість фону: %1$d%%</string>
+    <string name="widget_resize">Зменш віджет на головному екрані до 1×1, щоб відкривати чек дня одним дотиком.</string>
+    <string name="widget_open">Відкрити чек дня</string>
 </resources>

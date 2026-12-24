@@ -2,6 +2,8 @@ package com.fiscaloracle.app;
 
 import android.content.SharedPreferences;
 
+import java.util.Calendar;
+
 /** The stamp keeps each document's original look even when the selected shop changes. */
 enum FateStore {
     CLASSIC("classic", "Классический", "", "", "", 0, 0, 0),
@@ -43,6 +45,19 @@ enum FateStore {
     }
 
     static FateStore selected(SharedPreferences prefs) {
+        return selected(prefs, Calendar.getInstance());
+    }
+
+    static boolean usesSeasonalStore(SharedPreferences prefs, Calendar day) {
+        return !prefs.contains(PREFERENCE) && !NewYear.dismissed(prefs, day);
+    }
+
+    static FateStore seasonal(Calendar day) {
+        return NewYear.inSeason(day) ? NEW_YEAR : CLASSIC;
+    }
+
+    static FateStore selected(SharedPreferences prefs, Calendar day) {
+        if (usesSeasonalStore(prefs, day)) return seasonal(day);
         String key = prefs.getString(PREFERENCE, CLASSIC.key);
         for (FateStore store : values()) if (store.key.equals(key)) return store;
         return CLASSIC;

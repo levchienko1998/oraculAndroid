@@ -29,7 +29,7 @@ public class LocalizationTest extends ActivityInstrumentationTestCase2<MainActiv
         super.setUp();
         activity = getActivity();
         preferences = activity.getSharedPreferences("localization-tests-" + getName(), Context.MODE_PRIVATE);
-        preferences.edit().clear().putBoolean("reduce_motion", true).commit();
+        preferences.edit().clear().putString("print_speed", "instant").commit();
         store = new ReceiptArchiveStore(preferences);
         getInstrumentation().runOnMainSync(() -> {
             set("prefs", preferences);

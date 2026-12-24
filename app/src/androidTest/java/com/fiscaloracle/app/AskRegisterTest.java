@@ -39,7 +39,7 @@ public class AskRegisterTest extends ActivityInstrumentationTestCase2<MainActivi
         super.setUp();
         activity = getActivity();
         prefs = activity.getSharedPreferences("ask-register-" + getName(), Context.MODE_PRIVATE);
-        prefs.edit().clear().putBoolean("reduce_motion", true).putBoolean("vibration_enabled", false).commit();
+        prefs.edit().clear().putString("print_speed", "instant").putBoolean("vibration_enabled", false).commit();
         store = new ReceiptArchiveStore(prefs);
         getInstrumentation().runOnMainSync(() -> {
             try {
@@ -138,6 +138,9 @@ public class AskRegisterTest extends ActivityInstrumentationTestCase2<MainActivi
         assertTrue(ask.isEnabled());
         assertTrue(ask.getText().toString().contains("?"));
         assertTrue(ask.getText().toString().contains(action));
+        String unlimited = language.text("Без лимита");
+        assertTrue(ask.getText().toString().endsWith("\n" + unlimited));
+        assertTrue(ask.getContentDescription().toString().contains(unlimited));
         String receipt = print("printAnswer");
         String body = ReceiptArchiveRecord.prediction(receipt);
         assertEquals(language, AppLanguage.forReceipt(receipt));

@@ -32,7 +32,7 @@ public class ReceiptThemesTest extends ActivityInstrumentationTestCase2<MainActi
         super.setUp();
         activity = getActivity();
         prefs = activity.getSharedPreferences("receipt-themes-" + getName(), Context.MODE_PRIVATE);
-        prefs.edit().clear().putBoolean("reduce_motion", true).putBoolean("vibration_enabled", false).commit();
+        prefs.edit().clear().putString("print_speed", "instant").putBoolean("vibration_enabled", false).commit();
         store = new ReceiptArchiveStore(prefs);
         getInstrumentation().runOnMainSync(() -> {
             try {

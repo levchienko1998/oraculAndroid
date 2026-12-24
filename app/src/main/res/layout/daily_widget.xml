@@ -1,98 +1,131 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_terminal"
-    android:orientation="vertical"
-    android:padding="7dp">
+    android:layout_height="match_parent">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="5dp"
-        android:paddingEnd="3dp"
-        android:paddingBottom="5dp">
-
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_daily_receipt"
-            android:tint="#7AE3CE" />
-
-        <TextView
-            android:id="@+id/widget_title"
-            android:layout_width="0dp"
-            android:layout_height="21dp"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:autoSizeMaxTextSize="15sp"
-            android:autoSizeMinTextSize="11sp"
-            android:autoSizeStepGranularity="1sp"
-            android:autoSizeTextType="uniform"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center_vertical"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="@string/widget_name"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            tools:targetApi="26" />
-
-        <TextView
-            android:id="@+id/widget_date"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_date_tag"
-            android:fontFamily="monospace"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:paddingStart="7dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="7dp"
-            android:paddingBottom="3dp"
-            android:textColor="#142D2B"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
-    </LinearLayout>
-
+    <!-- Tint/opacity affect only the shell; the foreground stays fully legible. -->
     <ImageView
+        android:id="@+id/widget_shell"
         android:layout_width="match_parent"
-        android:layout_height="4dp"
+        android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_tear_edge" />
+        android:src="@drawable/widget_terminal" />
 
-    <!-- Size the text against the actual view after the launcher measures it,
-         including when a placed widget is resized or rotated. -->
-    <TextView
-        android:id="@+id/widget_prediction"
+    <ImageView
+        android:id="@+id/widget_shortcut"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_shortcut_outline"
+        android:contentDescription="@string/widget_open"
+        android:src="@drawable/ic_daily_receipt"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_receipt"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:autoSizeMaxTextSize="30sp"
-        android:autoSizeMinTextSize="13sp"
-        android:autoSizeStepGranularity="1sp"
-        android:autoSizeTextType="uniform"
-        android:background="@drawable/widget_paper"
-        android:breakStrategy="balanced"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif-medium"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:maxLines="10"
-        android:paddingStart="10dp"
-        android:paddingTop="5dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="7dp"
-        android:text="@string/widget_hint"
-        android:textColor="#182D29"
-        android:textSize="15sp"
-        tools:targetApi="26" />
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="7dp">
+
+        <LinearLayout
+            android:id="@+id/widget_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="5dp"
+            android:paddingEnd="3dp"
+            android:paddingBottom="5dp">
+
+            <ImageView
+                android:id="@+id/widget_logo"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_daily_receipt"
+                android:tint="#7AE3CE" />
+
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="0dp"
+                android:layout_height="21dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:autoSizeMaxTextSize="15sp"
+                android:autoSizeMinTextSize="11sp"
+                android:autoSizeStepGranularity="1sp"
+                android:autoSizeTextType="uniform"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/widget_name"
+                android:shadowColor="#77000000"
+                android:shadowRadius="2"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                tools:targetApi="26" />
+
+            <TextView
+                android:id="@+id/widget_date"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/widget_date_tag"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="7dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="7dp"
+                android:paddingBottom="3dp"
+                android:shadowColor="#77000000"
+                android:shadowRadius="2"
+                android:textColor="#142D2B"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_tear"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_tear_edge" />
+
+        <!-- Size the text against the actual view after the launcher measures it,
+             including when a placed widget is resized or rotated. -->
+        <TextView
+            android:id="@+id/widget_prediction"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="30sp"
+            android:autoSizeMinTextSize="13sp"
+            android:autoSizeStepGranularity="1sp"
+            android:autoSizeTextType="uniform"
+            android:background="@drawable/widget_paper"
+            android:breakStrategy="balanced"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="10"
+            android:paddingStart="10dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="7dp"
+            android:text="@string/widget_hint"
+            android:shadowColor="#77000000"
+            android:shadowRadius="2"
+            android:textColor="#182D29"
+            android:textSize="15sp"
+            tools:targetApi="26" />
+    </LinearLayout>
+</FrameLayout>

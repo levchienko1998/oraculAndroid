@@ -29,7 +29,7 @@ public class RollInteractionTest extends ActivityInstrumentationTestCase2<MainAc
         super.setUp();
         activity = getActivity();
         prefs = activity.getSharedPreferences("roll-test-" + getName(), Context.MODE_PRIVATE);
-        prefs.edit().clear().putBoolean("reduce_motion", true).putBoolean("printer_sound_enabled", false)
+        prefs.edit().clear().putString("print_speed", "instant").putBoolean("printer_sound_enabled", false)
                 .putBoolean("vibration_enabled", false).commit();
         store = new ReceiptArchiveStore(prefs);
         today = ReceiptArchiveStore.todayKey();

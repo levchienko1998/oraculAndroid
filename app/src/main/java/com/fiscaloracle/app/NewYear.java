@@ -7,9 +7,9 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/** The shop is always available. Only its invitation follows the local calendar. */
+/** Dates govern the default shop and seasonal stock; any shop can still be pinned. */
 final class NewYear {
-    private static final String INVITATION = "new_year_invitation";
+    static final String LEGACY_DISMISSAL = "new_year_invitation";
     static final int ITEM_COUNT = 4;
     final String[] items;
     final String[] wishes;
@@ -36,13 +36,14 @@ final class NewYear {
         return day.get(Calendar.YEAR) - (day.get(Calendar.MONTH) == Calendar.JANUARY ? 1 : 0);
     }
 
-    static boolean shouldInvite(SharedPreferences prefs, Calendar day) {
-        return inSeason(day) && FateStore.selected(prefs) != FateStore.NEW_YEAR
-                && prefs.getInt(INVITATION, -1) != seasonYear(day);
+    static boolean dismissed(SharedPreferences prefs, Calendar day) {
+        return inSeason(day) && prefs.getInt(LEGACY_DISMISSAL, -1) == seasonYear(day);
     }
 
-    static void dismiss(SharedPreferences prefs, Calendar day) {
-        if (inSeason(day)) prefs.edit().putInt(INVITATION, seasonYear(day)).apply();
+    // All 9,000 receipt numbers split evenly into quarters without a new random draw.
+    static int itemCount(FateStore store, Calendar day, int number) {
+        if (store == FateStore.NEW_YEAR) return inSeason(day) && number % 2 == 0 ? 2 : 1;
+        return inSeason(day) && number % 4 != 0 ? 1 : 0;
     }
 
     static boolean isWish(String receipt) {
